@@ -39,11 +39,12 @@ def print_summary(
     out: TextIO,
     verbose: bool = False,
     tree: bool = False,
+    title: str = "sortseek scan",
 ) -> None:
     root = plan.scan_root
     p = lambda *a: print(*a, file=out)  # noqa: E731
 
-    p("sortseek scan")
+    p(title)
     p(f"Source: {root}")
     p(
         f"Files:  {counts['audio']} audio · {counts['lyrics']} lyrics · "
