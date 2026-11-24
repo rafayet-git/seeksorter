@@ -218,3 +218,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# sortseek runtime state (config with secrets, SQLite journal, logs)
+/data/
