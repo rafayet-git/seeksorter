@@ -1,5 +1,5 @@
 [project]
-name = "sortseek"
+name = "seeksorter"
 version = "0.1.0"
 description = "sort slskd downloads and music into an organized library."
 readme = "README.md"
@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 dependencies = ["mutagen>=1.47"]
 
 [project.scripts]
-sortseek = "sortseek.cli:main"
+seeksorter = "seeksorter.cli:main"
 
 [build-system]
 requires = ["hatchling"]

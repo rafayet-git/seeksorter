@@ -73,7 +73,7 @@ wheels = [
 ]
 
 [[package]]
-name = "sortseek"
+name = "seeksorter"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

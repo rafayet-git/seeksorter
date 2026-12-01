@@ -15,7 +15,7 @@ from .plan import build_plan
 from .report import print_summary, write_csv, write_json
 from .scan import scan
 
-DEFAULT_DB = Path("data/sortseek.db")
+DEFAULT_DB = Path("data/seeksorter.db")
 
 
 def _progress(n: int) -> None:
@@ -71,7 +71,7 @@ def _locked(db_path: Path):
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("error: another sortseek run is already using this journal")
+            raise SystemExit("error: another seeksorter run is already using this journal")
         yield
 
 
@@ -94,7 +94,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 2
 
     plan, counts = _make_plan(source, library)
-    title = "sortseek run" if args.apply else "sortseek run: read-only mode (add --apply to move files)"
+    title = "seeksorter run" if args.apply else "seeksorter run: read-only mode (add --apply to move files)"
     print_summary(plan, counts, sys.stdout, verbose=args.verbose, tree=args.tree, title=title)
     _write_reports(args, plan)
     if not args.apply:
@@ -113,7 +113,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"Skipped {label}: {reason}")
     for error in result.errors:
         print(f"error: {error}", file=sys.stderr)
-    print(f"Undo with: sortseek undo {result.run_id}")
+    print(f"Undo with: seeksorter undo {result.run_id}")
     return 1 if result.errors else 0
 
 
@@ -148,8 +148,8 @@ def _add_report_options(p: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sortseek", description=__doc__)
-    parser.add_argument("--version", action="version", version=f"sortseek {__version__}")
+    parser = argparse.ArgumentParser(prog="seeksorter", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"seeksorter {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser(

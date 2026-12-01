@@ -39,7 +39,7 @@ def print_summary(
     out: TextIO,
     verbose: bool = False,
     tree: bool = False,
-    title: str = "sortseek scan",
+    title: str = "seeksorter scan",
 ) -> None:
     root = plan.scan_root
     p = lambda *a: print(*a, file=out)  # noqa: E731

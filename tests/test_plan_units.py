@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from sortseek.config import Config
-from sortseek.group import disc_folder_number, normalize
-from sortseek.plan import category_for, sanitize
-from sortseek.scan import classify
+from seeksorter.config import Config
+from seeksorter.group import disc_folder_number, normalize
+from seeksorter.plan import category_for, sanitize
+from seeksorter.scan import classify
 
 
 @pytest.mark.parametrize(

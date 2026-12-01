@@ -1,6 +1,6 @@
 """Moving files for real (inside a temp folder): run --apply and undo."""
 
-from sortseek.cli import main
+from seeksorter.cli import main
 
 ALBUM = dict(albumartist="Daft Punk", album="Discovery", date="2001", releasetype="album")
 

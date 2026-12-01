@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from sortseek.config import Config
-from sortseek.group import group
-from sortseek.plan import NEEDS_LOOKUP, READY, REVIEW, LibraryPlan, build_plan
-from sortseek.scan import scan
+from seeksorter.config import Config
+from seeksorter.group import group
+from seeksorter.plan import NEEDS_LOOKUP, READY, REVIEW, LibraryPlan, build_plan
+from seeksorter.scan import scan
 
 TODAY = date(2026, 11, 23)
 
