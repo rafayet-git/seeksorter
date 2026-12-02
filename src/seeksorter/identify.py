@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from statistics import mean
 
 from .group import Album, normalize
-from .providers.musicbrainz import Medium, MusicBrainz, MusicBrainzError, Release
+from .providers.musicbrainz import Medium, MusicBrainz, MusicBrainzError, Release, RTrack
 from .scan import Track
 
 MATCHED = "matched"
@@ -22,6 +23,8 @@ MIN_SCORE = 0.50  # below this the best candidate is not "ambiguous"
 MAX_CANDIDATES = 5
 DURATION_TOLERANCE = 3.0  # seconds
 TIE_WINDOW = 0.02  # releases of one group this close to the best are interchangeable
+EXTRA_TRACK_FRACTION = 0.25  # local tracks beyond the release (hidden/bonus) tolerated, as a share of the release
+EXTRA_TRACK_PENALTY = 0.01  # score lost per extra track (at most 5 of them count)
 
 WEIGHTS = {"title": 0.40, "count": 0.20, "duration": 0.15, "album": 0.15, "artist": 0.10}
 
@@ -30,7 +33,8 @@ WEIGHTS = {"title": 0.40, "count": 0.20, "duration": 0.15, "album": 0.15, "artis
 class Candidate:
     release: Release
     score: float
-    count_ok: bool  # every local disc has as many tracks as that disc on the release
+    count_ok: bool  # no local disc is missing tracks that the release has
+    extras: int = 0  # local tracks the release doesn't have (hidden track, bonus tracks)
 
 
 @dataclass
@@ -42,9 +46,31 @@ class Match:
     reason: str = ""
 
 
+_QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
+# "(feat. X)", "[with X & Y]", "(with X]": MusicBrainz keeps featured artists out of the track title
+_FEATURING = re.compile(r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\b[^)\]]*[)\]]?", re.IGNORECASE)
+_TRAILING_BRACKETS = re.compile(r"\s*[(\[][^)\]]*[)\]]\s*$")
+
+
+def strip_featuring(title: str) -> str:
+    return _FEATURING.sub("", title).strip() or title
+
+
+def strip_edition(title: str) -> str:
+    # Remove mentions of special/deluxe editions
+    stripped = title
+    while (shorter := _TRAILING_BRACKETS.sub("", stripped)) != stripped and shorter.strip():
+        stripped = shorter
+    return stripped.strip()
+
+
 def _similar(a: str, b: str) -> float:
-    a, b = normalize(a), normalize(b)
+    a, b = normalize(a.translate(_QUOTES)), normalize(b.translate(_QUOTES))
     return SequenceMatcher(None, a, b).ratio() if a or b else 1.0
+
+
+def _track_similar(a: str, b: str) -> float:
+    return _similar(strip_featuring(a), strip_featuring(b))
 
 
 def _duration_similarity(local: float | None, remote: float | None) -> float | None:
@@ -53,27 +79,105 @@ def _duration_similarity(local: float | None, remote: float | None) -> float | N
     return max(0.0, 1.0 - max(0.0, abs(local - remote) - DURATION_TOLERANCE) / 7.0)
 
 
-def _compare_disc(tracks: list[Track], medium: Medium) -> tuple[list[float], list[float], bool]:
-    # Pair local tracks with a disc's tracks (track number or order)
+def _compare_disc(
+    tracks: list[Track], medium: Medium, by_order: bool = False
+) -> tuple[list[float], list[float], bool, int]:
+    """Pair local tracks with a disc's tracks (track number or order).
+
+    Returns title similarities, duration similarities, whether no tracks are missing,
+    and how many local tracks the release doesn't have. A few extra local tracks (a hidden
+    track 0, bonus tracks after the last one) are fine as long as every release track is there.
+    """
     numbers = [t.tracknumber for t in tracks]
-    by_number = all(n is not None for n in numbers) and len(set(numbers)) == len(numbers)
+    by_number = not by_order and all(n is not None for n in numbers) and len(set(numbers)) == len(numbers)
     remote = {t.position: t for t in medium.tracks}
-    ordered = sorted(tracks, key=lambda t: (t.tracknumber or 0, t.path.name))
+    ordered = sorted(tracks, key=lambda t: (t.discnumber or 1, t.tracknumber or 0, t.path.name))
     titles: list[float] = []
     durations: list[float] = []
+    unpaired = 0
+    paired = 0
     for i, track in enumerate(ordered):
         if by_number:
             match = remote.get(track.tracknumber)
         else:
             match = medium.tracks[i] if i < len(medium.tracks) else None
         if match is None:
-            titles.append(0.0)
+            unpaired += 1
             continue
-        titles.append(_similar(track.title or "", match.title))
+        paired += 1
+        titles.append(_track_similar(track.title or "", match.title))
         d = _duration_similarity(track.duration, match.length)
         if d is not None:
             durations.append(d)
-    return titles, durations, len(tracks) == len(medium.tracks)
+
+    complete = paired == len(medium.tracks)  # every release track has a local counterpart
+    allowed = max(1, round(EXTRA_TRACK_FRACTION * len(medium.tracks)))
+    if complete and unpaired <= allowed:
+        return titles, durations, True, unpaired
+    return titles + [0.0] * unpaired, durations, len(tracks) == len(medium.tracks), 0
+
+
+def _per_disc(discs: dict[int, list[Track]], release: Release, untagged_single_disc: bool):
+    # Compare discs one by one
+    title_sims: list[float] = []
+    duration_sims: list[float] = []
+    discs_ok = 0
+    extras = 0
+    for number, local in discs.items():
+        media = [m for m in release.media if m.position == number]
+        if not media and untagged_single_disc:
+            media = list(release.media)  # no disc info locally, so try every disc of the release
+        best = None
+        for medium in media:
+            titles, durations, ok, extra = _compare_disc(local, medium)
+            rank = (ok, mean(titles) if titles else 0.0)
+            if best is None or rank > best[0]:
+                best = (rank, titles, durations, ok, extra)
+        if best is None:  # the release has no such disc
+            title_sims += [0.0] * len(local)
+            continue
+        title_sims += best[1]
+        duration_sims += best[2]
+        discs_ok += best[3]
+        extras += best[4]
+    return title_sims, duration_sims, discs_ok / len(discs), extras
+
+
+def _one_disc(tracks: list[Track], release: Release):
+    # All local discs joined in order and compared with one disc of the release
+    # (3 local discs of 6 tracks vs. a release with a single disc of 18)
+    best = None
+    for medium in release.media:
+        titles, durations, ok, extras = _compare_disc(tracks, medium, by_order=True)
+        rank = (ok, mean(titles) if titles else 0.0)
+        if best is None or rank > best[0]:
+            best = (rank, titles, durations, ok, extras)
+    if best is None:
+        return None
+    return best[1], best[2], 1.0 if best[3] else 0.0, best[4]
+
+
+def _flat_release(tracks: list[Track], release: Release):
+    # All discs of the release joined in order and compared with all local tracks as one sequence
+    # (one untagged local disc of 26 tracks vs. a release with discs of 15 + 4 + 7)
+    joined = [t for m in sorted(release.media, key=lambda m: m.position) for t in m.tracks]
+    medium = Medium(1, tuple(RTrack(i, t.title, t.length) for i, t in enumerate(joined, 1)))
+    titles, durations, ok, extras = _compare_disc(tracks, medium, by_order=True)
+    return titles, durations, 1.0 if ok else 0.0, extras
+
+
+def _score(values_in, title: str | None, artist: str | None, release: Release) -> float:
+    title_sims, duration_sims, count, _extras = values_in
+    values = {
+        "title": mean(title_sims) if title_sims else 0.0,
+        "count": count,
+        "album": max(_similar(title or "", release.title), _similar(strip_edition(title or ""), release.title)),
+        "artist": _similar(artist or "", release.artist),
+    }
+    if duration_sims:
+        values["duration"] = mean(duration_sims)
+    weights = {k: WEIGHTS[k] for k in values}
+    return sum(weights[k] * values[k] for k in values) / sum(weights.values())
 
 
 def score_release(tracks: list[Track], title: str | None, artist: str | None, release: Release) -> Candidate:
@@ -82,37 +186,18 @@ def score_release(tracks: list[Track], title: str | None, artist: str | None, re
         discs[t.discnumber or 1].append(t)
     untagged_single_disc = len(discs) == 1 and all(t.discnumber is None for t in tracks)
 
-    title_sims: list[float] = []
-    duration_sims: list[float] = []
-    discs_ok = 0
-    for number, local in discs.items():
-        media = [m for m in release.media if m.position == number]
-        if not media and untagged_single_disc:
-            media = list(release.media)  # no disc info locally, so try every disc of the release
-        best: tuple[tuple[bool, float], list[float], list[float], bool] | None = None
-        for medium in media:
-            titles, durations, ok = _compare_disc(local, medium)
-            rank = (ok, mean(titles) if titles else 0.0)
-            if best is None or rank > best[0]:
-                best = (rank, titles, durations, ok)
-        if best is None:  
-            title_sims += [0.0] * len(local)
-            continue
-        title_sims += best[1]
-        duration_sims += best[2]
-        discs_ok += best[3]
-
-    values = {
-        "title": mean(title_sims) if title_sims else 0.0,
-        "count": discs_ok / len(discs),
-        "album": _similar(title or "", release.title),
-        "artist": _similar(artist or "", release.artist),
-    }
-    if duration_sims:
-        values["duration"] = mean(duration_sims)
-    weights = {k: WEIGHTS[k] for k in values}
-    score = sum(weights[k] * values[k] for k in values) / sum(weights.values())
-    return Candidate(release, score, count_ok=discs_ok == len(discs))
+    options = [_per_disc(discs, release, untagged_single_disc)]
+    if len(discs) > 1:
+        joined = _one_disc(tracks, release)
+        if joined:
+            options.append(joined)
+    if len(release.media) > 1:
+        options.append(_flat_release(tracks, release))
+    scored = [
+        (_score(o, title, artist, release) - EXTRA_TRACK_PENALTY * min(o[3], 5), o[2] == 1.0, o[3]) for o in options
+    ]
+    score, count_ok, extras = max(scored)
+    return Candidate(release, score, count_ok=count_ok, extras=extras)
 
 
 def _most_common(values: list[str | None]) -> str | None:
@@ -146,6 +231,16 @@ def decide(candidates: list[Candidate]) -> Match:
     return Match(MATCHED, "search", candidates[:3], chosen=min(same_group, key=_preference))
 
 
+def _interleave(lists: list[list[str]]) -> list[str]:
+    # Best results of every search first, without duplicates
+    seen: list[str] = []
+    for rank in range(max((len(x) for x in lists), default=0)):
+        for ids in lists:
+            if rank < len(ids) and ids[rank] not in seen:
+                seen.append(ids[rank])
+    return seen
+
+
 def identify(album: Album, mb: MusicBrainz) -> Match:
     tracks = album.tracks
     title = _most_common([t.album for t in tracks])
@@ -157,12 +252,17 @@ def identify(album: Album, mb: MusicBrainz) -> Match:
             release = mb.release(next(iter(mbids)))
             if release:
                 candidate = score_release(tracks, title, artist, release)
-                return Match(MATCHED, "mbid", [candidate], chosen=candidate)
+                if candidate.score > MIN_SCORE:  # a stale or wrong id falls through to a search
+                    return Match(MATCHED, "mbid", [candidate], chosen=candidate)
         if not title:
             return Match(NO_MATCH, reason="no album tag to search with")
 
-        ids = mb.search_releases(artist, title, len(tracks)) or mb.search_releases(artist, title)
-        releases = [r for r in (mb.release(i) for i in ids[:MAX_CANDIDATES]) if r]
+        searches = [mb.search_releases(artist, title, len(tracks)), mb.search_releases(artist, title)]
+        plain = strip_edition(title)
+        if not any(searches) and plain != title:  # "Album (Deluxe)" is often just "Album" on MusicBrainz
+            searches += [mb.search_releases(artist, plain, len(tracks)), mb.search_releases(artist, plain)]
+        ids = _interleave(searches)[:MAX_CANDIDATES]
+        releases = [r for r in (mb.release(i) for i in ids) if r]
     except MusicBrainzError as exc:
         return Match(API_ERROR, reason=str(exc))
     return decide([score_release(tracks, title, artist, r) for r in releases])

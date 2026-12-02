@@ -1,0 +1,169 @@
+{
+ "id": "d073287b-d1bd-4f11-a933-a4386f8cf701",
+ "title": "Discovery",
+ "date": "2001-02-26",
+ "country": "FR",
+ "status": "Official",
+ "artist-credit": [
+  {
+   "name": "Daft Punk",
+   "joinphrase": "",
+   "artist": {
+    "name": "Daft Punk"
+   }
+  }
+ ],
+ "release-group": {
+  "id": "48117b90-a16e-34ca-a514-19c702df1158",
+  "primary-type": "Album",
+  "secondary-types": []
+ },
+ "media": [
+  {
+   "position": 1,
+   "track-count": 14,
+   "tracks": [
+    {
+     "position": 1,
+     "number": "1",
+     "title": "One More Time",
+     "length": 320840,
+     "recording": {
+      "id": "60fa767a-d85d-4991-82bc-4294e0b11ae7",
+      "length": 320746
+     }
+    },
+    {
+     "position": 2,
+     "number": "2",
+     "title": "Aerodynamic",
+     "length": 207533,
+     "recording": {
+      "id": "7c0e11a3-1c7a-4e6d-a14d-6e86d86dbaad",
+      "length": 207626
+     }
+    },
+    {
+     "position": 3,
+     "number": "3",
+     "title": "Digital Love",
+     "length": 298333,
+     "recording": {
+      "id": "15f16efc-8762-4151-95ab-c12d06268640",
+      "length": 298333
+     }
+    },
+    {
+     "position": 4,
+     "number": "4",
+     "title": "Harder, Better, Faster, Stronger",
+     "length": 224293,
+     "recording": {
+      "id": "f1a6a40f-78f5-4918-968d-f64363bae94c",
+      "length": 224293
+     }
+    },
+    {
+     "position": 5,
+     "number": "5",
+     "title": "Crescendolls",
+     "length": 211640,
+     "recording": {
+      "id": "d63ad586-1124-4df1-9a2b-c014d7b7cb02",
+      "length": 211640
+     }
+    },
+    {
+     "position": 6,
+     "number": "6",
+     "title": "Nightvision",
+     "length": 104466,
+     "recording": {
+      "id": "712edd8d-b413-4e4e-aca4-9b91fce2e65c",
+      "length": 104466
+     }
+    },
+    {
+     "position": 7,
+     "number": "7",
+     "title": "Superheroes",
+     "length": 237800,
+     "recording": {
+      "id": "8a98614f-0533-44ef-890a-639cab407a2d",
+      "length": 237800
+     }
+    },
+    {
+     "position": 8,
+     "number": "8",
+     "title": "High Life",
+     "length": 201800,
+     "recording": {
+      "id": "07b720fc-0d6f-4342-a6df-876d1749de0b",
+      "length": 201800
+     }
+    },
+    {
+     "position": 9,
+     "number": "9",
+     "title": "Something About Us",
+     "length": 231066,
+     "recording": {
+      "id": "defbfcb2-7a5c-4456-be28-b7e5ccf92cc2",
+      "length": 231066
+     }
+    },
+    {
+     "position": 10,
+     "number": "10",
+     "title": "Voyager",
+     "length": 227866,
+     "recording": {
+      "id": "e1fe1d12-dac2-4325-ae1b-25e0ef06b998",
+      "length": 227866
+     }
+    },
+    {
+     "position": 11,
+     "number": "11",
+     "title": "Veridis Quo",
+     "length": 344893,
+     "recording": {
+      "id": "2a220770-1150-4190-b0e0-57d89a0a7469",
+      "length": 344933
+     }
+    },
+    {
+     "position": 12,
+     "number": "12",
+     "title": "Short Circuit",
+     "length": 206866,
+     "recording": {
+      "id": "3f60ae01-43cc-4db9-86ec-97b79f83764f",
+      "length": 206866
+     }
+    },
+    {
+     "position": 13,
+     "number": "13",
+     "title": "Face to Face",
+     "length": 240173,
+     "recording": {
+      "id": "59038571-03ea-4ca4-965c-a57eae2aa138",
+      "length": 240173
+     }
+    },
+    {
+     "position": 14,
+     "number": "14",
+     "title": "Too Long",
+     "length": 600293,
+     "recording": {
+      "id": "1a915a2d-e2f4-4300-a230-96fc9c8a7b60",
+      "length": 600293
+     }
+    }
+   ]
+  }
+ ]
+}

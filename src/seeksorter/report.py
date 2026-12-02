@@ -37,6 +37,8 @@ def _match_lines(a: AlbumPlan) -> list[str]:
         lines = [f"      MusicBrainz: matched {m.chosen.score:.2f} [{m.method}]  {r.artist} - {r.title}{year}, {types}"]
         if not m.chosen.count_ok:
             lines.append("      ! track count differs from the release")
+        if m.chosen.extras:
+            lines.append(f"      ! {m.chosen.extras} local track(s) not on the release")
         return lines
     lines = [f"      MusicBrainz: {m.status}" + (f" - {m.reason}" if m.reason else "")]
     for c in m.candidates:
@@ -65,14 +67,14 @@ def print_summary(
 
     p(title)
     p(f"Source: {root}")
-    p(f"Files:  {counts['audio']} audio · {counts['lyrics']} lyrics · {counts['other']} other")
+    p(f"Files:  {counts['audio']} audio, {counts['lyrics']} lyrics, {counts['other']} other")
     p()
     p(f"Albums: {len(plan.albums)}")
     for status in (READY, NEEDS_LOOKUP, REVIEW):
         p(f"  {status:<13} {plan.count(status):>4}   {_STATUS_HELP[status]}")
     matches = [a.match.status for a in plan.albums if a.match]
     if matches:
-        p("MusicBrainz: " + " · ".join(
+        p("MusicBrainz: " + ", ".join(
             f"{matches.count(s)} {s}" for s in (MATCHED, AMBIGUOUS, NO_MATCH, API_ERROR) if matches.count(s)))
     p()
 

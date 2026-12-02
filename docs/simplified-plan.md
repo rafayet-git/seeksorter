@@ -156,7 +156,7 @@ Already built:
 
 To do:
 
-- [ ] **1. MusicBrainz client + identify + scoring (rebuild).** `seeksorter scan ~/Music` prints a match and score for every album. Recorded API responses make the tests run offline.
+- [x] **1. MusicBrainz client + identify + scoring (rebuild).** `seeksorter scan ~/Music` prints a match and score for every album. Recorded API responses make the tests run offline.
 - [ ] **2. Tag writing.** `run --apply` on a copy of `~/Music` writes tags that re-read correctly, then moves the albums. `undo` puts the files back.
 - [ ] **3. Plan from new tags.** The dry-run tree for `~/Music` looks right. `needs_lookup` is gone.
 - [ ] **4. Cover art (CAA → Deezer → iTunes).** Tracks with no art get one. Existing art is untouched.
