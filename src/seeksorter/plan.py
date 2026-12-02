@@ -7,9 +7,13 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .config import UNTAGGABLE_EXTS, Config
 from .group import Album, Grouping, disc_folder_number, normalize
+
+if TYPE_CHECKING:
+    from .identify import Match
 
 READY = "ready"
 NEEDS_LOOKUP = "needs_lookup"
@@ -75,6 +79,7 @@ class AlbumPlan:
     moves: list[Move] = field(default_factory=list)
     issues: list[str] = field(default_factory=list)  # block the move -> review
     warnings: list[str] = field(default_factory=list)  # informational
+    match: Match | None = None  # MusicBrainz result
 
     @property
     def source(self) -> Path:

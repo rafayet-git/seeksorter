@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TextIO
 
 from .group import normalize
+from .identify import AMBIGUOUS, API_ERROR, MATCHED, NO_MATCH
 from .plan import NEEDS_LOOKUP, READY, REVIEW, AlbumPlan, LibraryPlan
 
 _STATUS_HELP = {
@@ -23,6 +24,24 @@ def _rel(path: Path, root: Path) -> str:
         return str(path.relative_to(root)) or "."
     except ValueError:
         return str(path)
+
+
+def _match_lines(a: AlbumPlan) -> list[str]:
+    m = a.match
+    if m is None:
+        return []
+    if m.chosen:
+        r = m.chosen.release
+        year = f" ({r.year})" if r.year else ""
+        types = "/".join(r.release_types) or "unknown type"
+        lines = [f"      MusicBrainz: matched {m.chosen.score:.2f} [{m.method}]  {r.artist} - {r.title}{year}, {types}"]
+        if not m.chosen.count_ok:
+            lines.append("      ! track count differs from the release")
+        return lines
+    lines = [f"      MusicBrainz: {m.status}" + (f" - {m.reason}" if m.reason else "")]
+    for c in m.candidates:
+        lines.append(f"        {c.score:.2f}  {c.release.artist} - {c.release.title}  {c.release.url}")
+    return lines
 
 
 def _label(a: AlbumPlan, root: Path) -> str:
@@ -51,6 +70,10 @@ def print_summary(
     p(f"Albums: {len(plan.albums)}")
     for status in (READY, NEEDS_LOOKUP, REVIEW):
         p(f"  {status:<13} {plan.count(status):>4}   {_STATUS_HELP[status]}")
+    matches = [a.match.status for a in plan.albums if a.match]
+    if matches:
+        p("MusicBrainz: " + " · ".join(
+            f"{matches.count(s)} {s}" for s in (MATCHED, AMBIGUOUS, NO_MATCH, API_ERROR) if matches.count(s)))
     p()
 
     for status, heading in ((REVIEW, "REVIEW"), (NEEDS_LOOKUP, "NEEDS LOOKUP"), (READY, "READY")):
@@ -64,6 +87,8 @@ def print_summary(
             p(f"      -> library/{dest}" if a.dest_dir else "      -> (no destination)")
             for issue in a.issues:
                 p(f"      ✗ {issue}")
+            for line in _match_lines(a):
+                p(line)
             if verbose:
                 for warning in a.warnings:
                     p(f"      ! {warning}")
@@ -114,7 +139,7 @@ def write_csv(plan: LibraryPlan, path: Path) -> None:
         writer = csv.writer(fh)
         writer.writerow(
             ["status", "source", "destination", "album_artist", "album", "year", "category",
-             "tracks", "issues", "warnings"]
+             "tracks", "issues", "warnings", "mb_status", "mb_score", "mb_release_id"]
         )
         for a in plan.albums:
             writer.writerow([
@@ -128,7 +153,24 @@ def write_csv(plan: LibraryPlan, path: Path) -> None:
                 len(a.album.tracks),
                 " | ".join(a.issues),
                 " | ".join(a.warnings),
+                a.match.status if a.match else "",
+                f"{a.match.chosen.score:.3f}" if a.match and a.match.chosen else "",
+                a.match.chosen.release.id if a.match and a.match.chosen else "",
             ])
+
+
+def _match_json(a: AlbumPlan):
+    m = a.match
+    if m is None:
+        return None
+    return {
+        "status": m.status,
+        "method": m.method,
+        "reason": m.reason,
+        "chosen": m.chosen.release.id if m.chosen else None,
+        "candidates": [{"score": round(c.score, 3), "release": c.release.id, "title": c.release.title,
+                        "artist": c.release.artist, "url": c.release.url} for c in m.candidates],
+    }
 
 
 def write_json(plan: LibraryPlan, path: Path) -> None:
@@ -151,6 +193,7 @@ def write_json(plan: LibraryPlan, path: Path) -> None:
                 "issues": a.issues,
                 "warnings": a.warnings,
                 "moves": [move(m) for m in a.moves],
+                "musicbrainz": _match_json(a),
             }
             for a in plan.albums
         ],

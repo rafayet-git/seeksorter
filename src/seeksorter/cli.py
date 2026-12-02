@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import os
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,12 +11,15 @@ from . import __version__
 from .apply import Roots, apply_plan, check_roots, undo_run
 from .config import Config
 from .group import group
+from .identify import identify
 from .journal import Journal
 from .plan import build_plan
+from .providers.musicbrainz import MusicBrainz
 from .report import print_summary, write_csv, write_json
 from .scan import scan
 
 DEFAULT_DB = Path("data/seeksorter.db")
+DEFAULT_MB_CACHE = Path("data/musicbrainz.db")
 
 
 def _progress(n: int) -> None:
@@ -31,6 +35,23 @@ def _make_plan(source: Path, library: Path | None):
     plan = build_plan(group(result), result.root, config, library_root=library)
     counts = {"audio": len(result.tracks), "lyrics": len(result.lyrics), "other": len(result.others)}
     return plan, counts
+
+
+def _match_albums(plan, args: argparse.Namespace) -> None:
+    # Look every album up on MusicBrainz and cache results
+    contact = args.contact or os.environ.get("SEEKSORTER_CONTACT")
+    agent = f"seeksorter/{__version__}" + (f" ( {contact} )" if contact else "")
+    mb = MusicBrainz(args.mb_cache, agent)
+    try:
+        total = len(plan.albums)
+        for i, album in enumerate(plan.albums, 1):
+            if sys.stderr.isatty():
+                print(f"\rmatching albums on MusicBrainz… {i}/{total}", end="", file=sys.stderr, flush=True)
+            album.match = identify(album.album, mb)
+        if sys.stderr.isatty():
+            print("\r" + " " * 50 + "\r", end="", file=sys.stderr)
+    finally:
+        mb.close()
 
 
 def _folder(path: Path) -> Path:
@@ -53,6 +74,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
         return 2
     library = _folder(args.library) if args.library else None
     plan, counts = _make_plan(source, library)
+    if not args.no_match:
+        _match_albums(plan, args)
     print_summary(plan, counts, sys.stdout, verbose=args.verbose, tree=args.tree)
     _write_reports(args, plan)
     return 0
@@ -148,11 +171,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "scan",
-        help="dry run: show where every album in a folder would go (read-only)",
+        help="dry run: match every album on MusicBrainz and show where it would go (read-only)",
         description="Read tags, group albums, and print the planned library layout. Nothing is moved or modified.",
     )
     p.add_argument("source", type=Path, help="folder to scan, e.g. ~/Music")
     p.add_argument("--library", type=Path, help="existing library folder")
+    p.add_argument("--no-match", action="store_true", help="skip the MusicBrainz lookups")
+    p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT)")
+    p.add_argument("--mb-cache", type=Path, default=DEFAULT_MB_CACHE, help=f"lookup cache (default: {DEFAULT_MB_CACHE})")
     _add_report_options(p)
     p.set_defaults(func=cmd_scan)
 
@@ -171,8 +197,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("undo", help="move the files of a run back where they came from")
-    p.add_argument("run_id", type=int, nargs="?", help="default: the latest run that hasn't been undone")
-    p.add_argument("--list", action="store_true", help="list past runs instead")
+    p.add_argument("run_id", type=int, nargs="?", help="ID of the run to undo (default: last run)")
+    p.add_argument("--list", action="store_true", help="print alist of past runs")
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"journal (default: {DEFAULT_DB})")
     p.set_defaults(func=cmd_undo)
     return parser

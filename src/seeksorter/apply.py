@@ -98,7 +98,7 @@ def build_batches(plan: LibraryPlan, roots: Roots) -> tuple[list[Batch], list[st
         if moves:
             batches.append(Batch(label, moves))
 
-    # Loose files go one file at a time, so one clash doesn't hold back the rest.
+    # Move loose/unrelated files 
     for m in plan.unassigned:
         batches.append(Batch(str(m.src.relative_to(scan_root)),
                              [PlannedMove(m.src, _target(roots.review, m.dst), roots.review, "review", m.note)]))
