@@ -31,8 +31,7 @@ def test_apply_sorts_the_album(tmp_path, make_track):
     assert sort(tmp_path, "--apply") == 0
 
     lib = "library/Daft Punk/Albums/(2001) Discovery"
-    assert [f for f in files(tmp_path) if not f.startswith("_junk")] == [f"{lib}/01 One.flac", f"{lib}/cover.jpg"]
-    assert any(f.startswith("_junk/") and f.endswith("album.nfo") for f in files(tmp_path))
+    assert files(tmp_path) == [f"{lib}/01 One.flac", f"{lib}/album.nfo", f"{lib}/cover.jpg"]
     assert not (tmp_path / "main" / "d").exists()  # emptied folder removed
 
 

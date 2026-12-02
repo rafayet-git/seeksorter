@@ -22,7 +22,6 @@ class Roots:
     source: Path
     library: Path
     review: Path
-    junk: Path
 
 
 @dataclass
@@ -30,7 +29,7 @@ class PlannedMove:
     src: Path
     dst: Path  # absolute
     root: Path
-    kind: str  # library / review / junk
+    kind: str  # library / review
     note: str = ""
 
 
@@ -57,7 +56,7 @@ def _device(path: Path) -> int:
 
 def check_roots(roots: Roots) -> list[str]:
     # Check problems that make a run unsafe
-    named = {"source": roots.source, "library": roots.library, "review": roots.review, "junk": roots.junk}
+    named = {"source": roots.source, "library": roots.library, "review": roots.review}
     errors = []
     names = list(named)
     for i, a in enumerate(names):
@@ -67,7 +66,7 @@ def check_roots(roots: Roots) -> list[str]:
                 errors.append(f"{a} and {b} must be separate folders: {pa} / {pb}")
     if not errors:
         source_device = _device(roots.source)
-        for name in ("library", "review", "junk"):
+        for name in ("library", "review"):
             if _device(named[name]) != source_device:
                 errors.append(f"{name} folder is on a different filesystem/disk than the source, files can't be moved safely")
     return errors
@@ -99,13 +98,10 @@ def build_batches(plan: LibraryPlan, roots: Roots) -> tuple[list[Batch], list[st
         if moves:
             batches.append(Batch(label, moves))
 
-    # Loose files and junk go one file at a time, so one clash doesn't hold back the rest.
+    # Loose files go one file at a time, so one clash doesn't hold back the rest.
     for m in plan.unassigned:
         batches.append(Batch(str(m.src.relative_to(scan_root)),
                              [PlannedMove(m.src, _target(roots.review, m.dst), roots.review, "review", m.note)]))
-    for m in plan.junk:
-        batches.append(Batch(str(m.src.relative_to(scan_root)),
-                             [PlannedMove(m.src, _target(roots.junk, m.dst), roots.junk, "junk", m.note)]))
     return batches, waiting
 
 

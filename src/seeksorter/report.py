@@ -46,10 +46,7 @@ def print_summary(
 
     p(title)
     p(f"Source: {root}")
-    p(
-        f"Files:  {counts['audio']} audio · {counts['lyrics']} lyrics · "
-        f"{counts['other']} other · {counts['junk']} junk"
-    )
+    p(f"Files:  {counts['audio']} audio · {counts['lyrics']} lyrics · {counts['other']} other")
     p()
     p(f"Albums: {len(plan.albums)}")
     for status in (READY, NEEDS_LOOKUP, REVIEW):
@@ -81,15 +78,6 @@ def print_summary(
         p(f"-- UNASSIGNED FILES ({len(plan.unassigned)}) -> _review/ --" )
         for move in plan.unassigned:
             p(f"  {_rel(move.src, root)}")
-        p()
-
-    if plan.junk:
-        p(f"-- JUNK ({len(plan.junk)}) -> _junk/{plan.junk[0].dst.parts[0]}/ --")
-        for move in plan.junk if verbose else plan.junk[:10]:
-            note = f"  ({move.note})" if move.note and move.note != "junk" else ""
-            p(f"  {_rel(move.src, root)}{note}")
-        if not verbose and len(plan.junk) > 10:
-            p(f"  … and {len(plan.junk) - 10} more (use -v)")
         p()
 
     if tree:
@@ -166,7 +154,6 @@ def write_json(plan: LibraryPlan, path: Path) -> None:
             }
             for a in plan.albums
         ],
-        "junk": [move(m) for m in plan.junk],
         "unassigned": [move(m) for m in plan.unassigned],
     }
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

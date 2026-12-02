@@ -1,6 +1,5 @@
 """End-to-end: build a small fake library, scan it, check the plan."""
 
-from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,12 +9,9 @@ from seeksorter.group import group
 from seeksorter.plan import NEEDS_LOOKUP, READY, REVIEW, LibraryPlan, build_plan
 from seeksorter.scan import scan
 
-TODAY = date(2026, 11, 23)
-
-
 def run(root: Path, library: Path | None = None) -> LibraryPlan:
-    result = scan(root, Config())
-    return build_plan(group(result), result.root, result.junk, Config(), library_root=library, today=TODAY)
+    result = scan(root)
+    return build_plan(group(result), result.root, Config(), library_root=library)
 
 
 def by_source(plan: LibraryPlan, source: str):
@@ -69,9 +65,9 @@ def test_disc_folders_are_flattened(tmp_path, make_track):
     make_track(root / "Disc 1" / "02.flac", tracknumber="2", discnumber="1", title="B", **tags)
     make_track(root / "Disc 2" / "01.flac", tracknumber="1", discnumber="2", title="C", **tags)
     (root / "Disc 1" / "cover.jpg").write_bytes(b"same")
-    (root / "Disc 2" / "cover.jpg").write_bytes(b"same")  # identical -> junk
+    (root / "Disc 2" / "cover.jpg").write_bytes(b"same")  # same name, even same content -> renamed
     (root / "Disc 2" / "back.jpg").write_bytes(b"x")
-    (root / "Disc 1" / "back.jpg").write_bytes(b"y")  # differs -> renamed
+    (root / "Disc 1" / "back.jpg").write_bytes(b"y")
 
     plan = run(tmp_path)
     assert len(plan.albums) == 1
@@ -82,11 +78,10 @@ def test_disc_folders_are_flattened(tmp_path, make_track):
         f"{base}/1-02 B.flac",
         f"{base}/2-01 C.flac",
         f"{base}/cover.jpg",
+        f"{base}/cover (disc 2).jpg",
         f"{base}/back.jpg",
         f"{base}/back (disc 2).jpg",
     ])
-    assert [m.src.parent.name for m in plan.junk] == ["Disc 2"]
-    assert str(plan.junk[0].dst) == "2026-11-23/Pink Season/Disc 2/cover.jpg"
 
 
 def test_flat_multidisc_gets_disc_prefix(tmp_path, make_track):
@@ -142,17 +137,14 @@ def test_lyrics_follow_their_track(tmp_path, make_track):
     assert names == ["01 Real Title.flac", "01 Real Title.lrc", "orphan.lrc"]
 
 
-def test_junk_goes_to_dated_junk_folder(tmp_path, make_track):
+def test_non_music_files_move_with_the_album(tmp_path, make_track):
     d = tmp_path / "Death Stranding"
     make_track(d / "1.flac", tracknumber="1", title="t", **ALBUM)
     (d / "SUKIDESUOST.info.html").write_text("<html>")
     (d / "01.flac.sfk").write_bytes(b"x")
-    plan = run(tmp_path)
-    assert sorted(str(m.dst) for m in plan.junk) == [
-        "2026-11-23/Death Stranding/01.flac.sfk",
-        "2026-11-23/Death Stranding/SUKIDESUOST.info.html",
-    ]
-    assert not any(m.src.name.endswith((".html", ".sfk")) for m in plan.albums[0].moves)
+    a = run(tmp_path).albums[0]
+    names = [Path(m).name for m in dests(a)]
+    assert "SUKIDESUOST.info.html" in names and "01.flac.sfk" in names
 
 
 def test_wav_goes_to_review(tmp_path, make_track):
@@ -170,23 +162,23 @@ def test_loose_tracks_without_album_go_to_review(tmp_path, make_track):
     assert "only artist/title" in a.issues[0]
 
 
-def test_missing_albumartist_on_some_tracks_is_filled(tmp_path, make_track):
+def test_missing_albumartist_on_some_tracks_goes_to_review(tmp_path, make_track):
     d = tmp_path / "ram"
     make_track(d / "1.flac", tracknumber="1", title="a", **ALBUM)
     tags = {k: v for k, v in ALBUM.items() if k != "albumartist"}
     make_track(d / "2.flac", tracknumber="2", title="b", **tags)
     a = by_source(run(tmp_path), "ram")
-    assert a.status == READY
-    assert a.albumartist == "Daft Punk"
-    assert any("missing on 1 track" in w for w in a.warnings)
+    assert a.status == REVIEW
+    assert any("missing on 1/2 track" in i for i in a.issues)
 
 
-def test_no_albumartist_and_mixed_artists_is_various_artists(tmp_path, make_track):
+def test_no_albumartist_goes_to_review(tmp_path, make_track):
     d = tmp_path / "va"
     for i, artist in enumerate(["A", "B", "C"], 1):
         make_track(d / f"{i}.flac", tracknumber=str(i), title="t", artist=artist, album="Hits", releasetype="album; compilation")
     a = by_source(run(tmp_path), "va")
-    assert str(a.dest_dir) == "Various Artists/Compilations/Hits"
+    assert a.status == REVIEW
+    assert a.dest_dir is None
 
 
 def test_artist_case_variants_share_one_folder(tmp_path, make_track):

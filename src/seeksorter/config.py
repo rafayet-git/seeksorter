@@ -11,19 +11,6 @@ LYRICS_EXTS = frozenset({"lrc"})
 # Formats whose tags can't be written reliably; albums containing them go to review.
 UNTAGGABLE_EXTS = frozenset({"wav"})
 
-# Matched case-insensitively against the file name (fnmatch syntax).
-DEFAULT_JUNK_PATTERNS: tuple[str, ...] = (
-    "*.sfk",
-    "*.nfo",
-    "*.html",
-    "*.htm",
-    "*.url",
-    "thumbs.db",
-    "desktop.ini",
-    ".ds_store",
-    "._*", 
-)
-
 # Release category -> folder name inside an artist folder.
 DEFAULT_CATEGORY_FOLDERS: dict[str, str] = {
     "album": "Albums",
@@ -40,6 +27,4 @@ DEFAULT_CATEGORY_FOLDERS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class Config:
-    junk_patterns: tuple[str, ...] = DEFAULT_JUNK_PATTERNS
     category_folders: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CATEGORY_FOLDERS))
-    various_artists: str = "Various Artists"

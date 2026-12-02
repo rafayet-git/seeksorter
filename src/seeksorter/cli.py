@@ -25,16 +25,11 @@ def _progress(n: int) -> None:
 
 def _make_plan(source: Path, library: Path | None):
     config = Config()
-    result = scan(source, config, progress=_progress if sys.stderr.isatty() else None)
+    result = scan(source, progress=_progress if sys.stderr.isatty() else None)
     if sys.stderr.isatty():
         print("\r" + " " * 40 + "\r", end="", file=sys.stderr)
-    plan = build_plan(group(result), result.root, result.junk, config, library_root=library)
-    counts = {
-        "audio": len(result.tracks),
-        "lyrics": len(result.lyrics),
-        "other": len(result.others),
-        "junk": len(result.junk),
-    }
+    plan = build_plan(group(result), result.root, config, library_root=library)
+    counts = {"audio": len(result.tracks), "lyrics": len(result.lyrics), "other": len(result.others)}
     return plan, counts
 
 
@@ -85,7 +80,6 @@ def cmd_run(args: argparse.Namespace) -> int:
         source=source,
         library=library,
         review=_folder(args.review) if args.review else library.parent / "_review",
-        junk=_folder(args.junk) if args.junk else library.parent / "_junk",
     )
     problems = check_roots(roots)
     if problems:
@@ -106,9 +100,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         journal.close()
 
     print(f"Run {result.run_id}: moved {result.moved['library']} file(s) to the library, "
-          f"{result.moved['review']} to {roots.review.name}/, {result.moved['junk']} to {roots.junk.name}/")
+          f"{result.moved['review']} to {roots.review.name}/")
     if result.waiting:
-        print(f"Left in place becauserelease type unknown (needs a MusicBrainz lookup): {len(result.waiting)} album(s)")
+        print(f"Left in place because release type unknown (needs a MusicBrainz lookup): {len(result.waiting)} album(s)")
     for label, reason in result.skipped:
         print(f"Skipped {label}: {reason}")
     for error in result.errors:
@@ -166,12 +160,11 @@ def build_parser() -> argparse.ArgumentParser:
         "run",
         help="sort SOURCE into the library (dry run unless --apply)",
         description="Plan how to sort SOURCE into LIBRARY and move the files (with --apply). "
-        "Albums that need a human go to _review/, junk files go to _junk/<date>/",
+        "Albums that need a human go to _review/",
     )
     p.add_argument("source", type=Path, help="folder to sort, e.g. ~/Music/downloads")
     p.add_argument("--library", type=Path, required=True, help="library folder, e.g. ~/Music/library")
     p.add_argument("--review", type=Path, help="default: _review next to the library folder")
-    p.add_argument("--junk", type=Path, help="default: _junk next to the library folder")
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"journal (default: {DEFAULT_DB})")
     p.add_argument("--apply", action="store_true", help="actually move the files")
     _add_report_options(p)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import os
 import re
 from collections.abc import Callable
@@ -13,7 +12,7 @@ import mutagen
 from mutagen.flac import FLAC
 from mutagen.mp4 import MP4
 
-from .config import AUDIO_EXTS, LYRICS_EXTS, Config
+from .config import AUDIO_EXTS, LYRICS_EXTS
 
 
 def _leading_int(value: str | None) -> int | None:
@@ -114,14 +113,10 @@ class ScanResult:
     root: Path
     tracks: list[Track] = field(default_factory=list)
     lyrics: list[Path] = field(default_factory=list)
-    others: list[Path] = field(default_factory=list)
-    junk: list[Path] = field(default_factory=list)
+    others: list[Path] = field(default_factory=list)  # everything else; moves with its album
 
 
-def classify(path: Path, junk_patterns: tuple[str, ...]) -> str:
-    name = path.name.lower()
-    if any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in junk_patterns):
-        return "junk"
+def classify(path: Path) -> str:
     ext = path.suffix.lower().lstrip(".")
     if ext in AUDIO_EXTS:
         return "audio"
@@ -175,7 +170,7 @@ def read_track(path: Path) -> Track:
     )
 
 
-def scan(root: Path, config: Config, progress: Callable[[int], None] | None = None) -> ScanResult:
+def scan(root: Path, progress: Callable[[int], None] | None = None) -> ScanResult:
     # Read every file's tags
     root = root.resolve()
     result = ScanResult(root=root)
@@ -185,15 +180,13 @@ def scan(root: Path, config: Config, progress: Callable[[int], None] | None = No
             path = Path(dirpath) / name
             if path.is_symlink():
                 continue
-            kind = classify(path, config.junk_patterns)
+            kind = classify(path)
             if kind == "audio":
                 result.tracks.append(read_track(path))
                 if progress:
                     progress(len(result.tracks))
             elif kind == "lyrics":
                 result.lyrics.append(path)
-            elif kind == "junk":
-                result.junk.append(path)
             else:
                 result.others.append(path)
     return result

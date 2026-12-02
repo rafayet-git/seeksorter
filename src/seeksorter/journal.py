@@ -18,8 +18,8 @@ CREATE TABLE IF NOT EXISTS moves (
     run_id   INTEGER NOT NULL REFERENCES runs(id),
     src      TEXT NOT NULL,
     dst      TEXT NOT NULL,
-    dst_root TEXT NOT NULL,  -- library, review or junk folder the file went into
-    kind     TEXT NOT NULL,  -- library / review / junk
+    dst_root TEXT NOT NULL,  -- library or review folder the file went into
+    kind     TEXT NOT NULL,  -- library / review
     note     TEXT NOT NULL DEFAULT '',
     status   TEXT NOT NULL   -- pending / done / undone
 );

@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date
 from pathlib import Path
 
 from .config import UNTAGGABLE_EXTS, Config
@@ -61,7 +59,7 @@ def category_for(release_types: tuple[str, ...], is_compilation: bool = False) -
 @dataclass
 class Move:
     src: Path
-    dst: Path  # relative to the library, review or junk root
+    dst: Path  # relative to the library or review root
     note: str = ""
 
 
@@ -75,7 +73,6 @@ class AlbumPlan:
     category: str | None = None
     dest_dir: Path | None = None  # relative to library root
     moves: list[Move] = field(default_factory=list)
-    junk: list[Move] = field(default_factory=list)  # identical duplicate covers
     issues: list[str] = field(default_factory=list)  # block the move -> review
     warnings: list[str] = field(default_factory=list)  # informational
 
@@ -88,7 +85,6 @@ class AlbumPlan:
 class LibraryPlan:
     scan_root: Path
     albums: list[AlbumPlan]
-    junk: list[Move]
     unassigned: list[Move]
 
     def count(self, status: str) -> int:
@@ -100,42 +96,16 @@ def _most_common(values: list[str]) -> str | None:
     return Counter(values).most_common(1)[0][0] if values else None
 
 
-def _sha1(path: Path) -> str:
-    h = hashlib.sha1()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def _resolve_artist(plan: AlbumPlan, config: Config) -> None:
-    # Check for the album artist
-    # Priority: album artist tag -> artist tag -> Various Artists if too mixed
+def _resolve_artist(plan: AlbumPlan) -> None:
+    # Every track needs the same album artist tag; anything else goes to review
     tracks = plan.album.tracks
     present = [t.albumartist for t in tracks if t.albumartist]
-    if present:
-        if len({normalize(v) for v in present}) > 1:
-            plan.issues.append(f"inconsistent album artist tags: {sorted(set(present))[:3]}")
-        plan.albumartist = _most_common(present)
-        missing = len(tracks) - len(present)
-        if missing:
-            plan.warnings.append(f"album artist missing on {missing} track(s), using '{plan.albumartist}'")
-        return
-
-    artists = [t.artist for t in tracks if t.artist]
-    if any(t.is_compilation for t in tracks):
-        plan.albumartist = config.various_artists
-        plan.warnings.append("no album artist tag, using Various Artists")
-    elif not artists:
-        plan.issues.append("no artist or album artist tags")
-    else:
-        top, count = Counter(artists).most_common(1)[0]
-        if len({normalize(a) for a in artists}) == 1 or count * 2 >= len(tracks):
-            plan.albumartist = top
-            plan.warnings.append(f"no album artist tag, using track artist '{top}'")
-        else:
-            plan.albumartist = config.various_artists
-            plan.warnings.append("no album artist tag and mixed track artists, using Various Artists")
+    missing = len(tracks) - len(present)
+    if missing:
+        plan.issues.append(f"album artist tag missing on {missing}/{len(tracks)} track(s)")
+    if len({normalize(v) for v in present}) > 1:
+        plan.issues.append(f"inconsistent album artist tags: {sorted(set(present))[:3]}")
+    plan.albumartist = _most_common(present)
 
 
 def plan_album(album: Album, config: Config) -> AlbumPlan:
@@ -156,7 +126,7 @@ def plan_album(album: Album, config: Config) -> AlbumPlan:
     elif len({normalize(t.album) for t in tracks if t.album}) > 1:
         plan.issues.append("inconsistent album tags")
 
-    _resolve_artist(plan, config)
+    _resolve_artist(plan)
     plan.year = _most_common([t.year for t in tracks if t.year])
     if len({t.year for t in tracks if t.year}) > 1:
         plan.warnings.append(f"tracks have mixed years, using {plan.year}")
@@ -248,10 +218,7 @@ def _plan_files(plan: AlbumPlan) -> None:
         disc = next((disc_folder_number(p) for p in rel.parts[:-1] if disc_folder_number(p)), None)
         dst = plan.dest_dir.joinpath(*folders, path.name)
         if dst in taken:
-            first = taken[dst]
-            if first.stat().st_size == path.stat().st_size and _sha1(first) == _sha1(path):
-                plan.junk.append(Move(path, Path(), f"identical duplicate of {first.name}"))
-                continue
+            # Same name in two flattened disc folders (e.g. cover.jpg): keep both, the later one as "cover (disc 2).jpg"
             suffix = f" (disc {disc})" if disc else " (2)"
             dst = dst.with_name(f"{dst.stem}{suffix}{dst.suffix}")
             n = 3
@@ -285,10 +252,8 @@ def _unify_artist_folders(albums: list[AlbumPlan]) -> None:
 def build_plan(
     grouping: Grouping,
     scan_root: Path,
-    junk_files: list[Path],
     config: Config,
     library_root: Path | None = None,
-    today: date | None = None,
 ) -> LibraryPlan:
     albums = [plan_album(album, config) for album in grouping.albums]
     _unify_artist_folders(albums)
@@ -311,12 +276,5 @@ def build_plan(
                 a.issues.append("destination already exists in library")
                 a.status = REVIEW
 
-    stamp = (today or date.today()).isoformat()
-    junk = [Move(p, Path(stamp) / p.relative_to(scan_root), "junk") for p in junk_files]
-    for a in albums:
-        for move in a.junk:
-            move.dst = Path(stamp) / move.src.relative_to(scan_root)
-        junk.extend(a.junk)
-
     unassigned = [Move(p, p.relative_to(scan_root), "unassigned_files") for p in grouping.unassigned]
-    return LibraryPlan(scan_root=scan_root, albums=albums, junk=junk, unassigned=unassigned)
+    return LibraryPlan(scan_root=scan_root, albums=albums, unassigned=unassigned)

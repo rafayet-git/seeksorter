@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 
-from seeksorter.config import Config
 from seeksorter.group import disc_folder_number, normalize
 from seeksorter.plan import category_for, sanitize
 from seeksorter.scan import classify
@@ -67,15 +66,13 @@ def test_disc_folder_number(name, expected):
         ("01 Song.LRC", "lyrics"),
         ("cover.jpg", "other"),
         ("booklet.pdf", "other"),
-        ("album.nfo", "junk"),
-        ("04 Song.flac.sfk", "junk"),
-        ("SUKIDESUOST.info.html", "junk"),
-        ("Thumbs.db", "junk"),
-        ("._01 Song.flac", "junk"),
+        ("album.nfo", "other"),
+        ("04 Song.flac.sfk", "other"),
+        ("SUKIDESUOST.info.html", "other"),
     ],
 )
 def test_classify(name, kind):
-    assert classify(Path(name), Config().junk_patterns) == kind
+    assert classify(Path(name)) == kind
 
 
 def test_normalize_ignores_case_width_and_zero_width():
