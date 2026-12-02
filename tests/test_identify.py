@@ -66,6 +66,19 @@ def test_parse_release_reads_real_response():
     assert (r.title, r.artist, r.year, r.release_types) == ("Discovery", "Daft Punk", "2001", ("album",))
     assert len(r.media) == 1 and len(r.media[0].tracks) == 14
     assert r.media[0].tracks[0].length == pytest.approx(320.84)
+    assert r.media[0].tracks[0].artist == "Daft Punk"
+    assert r.media[0].tracks[0].id == "60fa767a-d85d-4991-82bc-4294e0b11ae7"  # recording id; this capture has no track id
+
+
+def test_parse_release_prefers_the_track_id_and_track_artist():
+    data = copy.deepcopy(DISCOVERY)
+    data["media"][0]["tracks"][0]["id"] = "track-1"
+    data["media"][0]["tracks"][0]["artist-credit"] = [
+        {"name": "Daft Punk", "joinphrase": " feat. "}, {"name": "Romanthony"},
+    ]
+    track = parse_release(data).media[0].tracks[0]
+    assert track.id == "track-1"
+    assert track.artist == "Daft Punk feat. Romanthony"
 
 
 def test_parse_release_splits_mixtape_street_and_joins_credits():

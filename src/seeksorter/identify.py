@@ -161,7 +161,7 @@ def _flat_release(tracks: list[Track], release: Release):
     # All discs of the release joined in order and compared with all local tracks as one sequence
     # (one untagged local disc of 26 tracks vs. a release with discs of 15 + 4 + 7)
     joined = [t for m in sorted(release.media, key=lambda m: m.position) for t in m.tracks]
-    medium = Medium(1, tuple(RTrack(i, t.title, t.length) for i, t in enumerate(joined, 1)))
+    medium = Medium(1, tuple(RTrack(i, t.title, t.length, t.artist, t.id) for i, t in enumerate(joined, 1)))
     titles, durations, ok, extras = _compare_disc(tracks, medium, by_order=True)
     return titles, durations, 1.0 if ok else 0.0, extras
 

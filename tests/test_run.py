@@ -7,7 +7,7 @@ ALBUM = dict(albumartist="Daft Punk", album="Discovery", date="2001", releasetyp
 
 def sort(tmp_path, *extra):
     return main(["run", str(tmp_path / "main"), "--library", str(tmp_path / "library"),
-                 "--db", str(tmp_path / "data" / "db"), *extra])
+                 "--db", str(tmp_path / "data" / "db"), "--no-match", *extra])
 
 
 def files(tmp_path):

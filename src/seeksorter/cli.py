@@ -9,14 +9,15 @@ from pathlib import Path
 
 from . import __version__
 from .apply import Roots, apply_plan, check_roots, undo_run
-from .config import Config
-from .group import group
-from .identify import identify
+from .config import UNTAGGABLE_EXTS, Config
+from .group import Grouping, group
+from .identify import AMBIGUOUS, API_ERROR, NO_MATCH, Match, identify
 from .journal import Journal
-from .plan import build_plan
+from .plan import NEEDS_LOOKUP, REVIEW, build_plan
 from .providers.musicbrainz import MusicBrainz
 from .report import print_summary, write_csv, write_json
 from .scan import scan
+from .tag import write_album
 
 DEFAULT_DB = Path("data/seeksorter.db")
 DEFAULT_MB_CACHE = Path("data/musicbrainz.db")
@@ -27,31 +28,90 @@ def _progress(n: int) -> None:
         print(f"\rreading tags… {n} files", end="", file=sys.stderr, flush=True)
 
 
-def _make_plan(source: Path, library: Path | None):
+def _scan_group(source: Path):
     config = Config()
     result = scan(source, progress=_progress if sys.stderr.isatty() else None)
     if sys.stderr.isatty():
         print("\r" + " " * 40 + "\r", end="", file=sys.stderr)
-    plan = build_plan(group(result), result.root, config, library_root=library)
+    return result, group(result), config
+
+
+def _make_plan(source: Path, library: Path | None):
+    result, grouping, config = _scan_group(source)
+    plan = build_plan(grouping, result.root, config, library_root=library)
     counts = {"audio": len(result.tracks), "lyrics": len(result.lyrics), "other": len(result.others)}
     return plan, counts
 
 
-def _match_albums(plan, args: argparse.Namespace) -> None:
-    # Look every album up on MusicBrainz and cache results
+def _open_mb(args: argparse.Namespace) -> MusicBrainz:
     contact = args.contact or os.environ.get("SEEKSORTER_CONTACT")
     agent = f"seeksorter/{__version__}" + (f" ( {contact} )" if contact else "")
-    mb = MusicBrainz(args.mb_cache, agent)
+    return MusicBrainz(args.mb_cache, agent)
+
+
+def _match_list(albums, args: argparse.Namespace) -> dict[int, Match]:
+    # Look every album up on MusicBrainz and cache results
+    mb = _open_mb(args)
+    matches: dict[int, Match] = {}
     try:
-        total = len(plan.albums)
-        for i, album in enumerate(plan.albums, 1):
+        total = len(albums)
+        for i, album in enumerate(albums, 1):
             if sys.stderr.isatty():
                 print(f"\rmatching albums on MusicBrainz… {i}/{total}", end="", file=sys.stderr, flush=True)
-            album.match = identify(album.album, mb)
+            matches[id(album)] = identify(album, mb)
         if sys.stderr.isatty():
             print("\r" + " " * 50 + "\r", end="", file=sys.stderr)
     finally:
         mb.close()
+    return matches
+
+
+def _match_albums(plan, args: argparse.Namespace) -> None:
+    matches = _match_list([a.album for a in plan.albums], args)
+    for album in plan.albums:
+        album.match = matches[id(album.album)]
+
+
+def _write_matched(grouping: Grouping, matches: dict[int, Match]) -> tuple[int, dict[int, str]]:
+    targets = []
+    for album in grouping.albums:
+        match = matches.get(id(album))
+        if not match or not match.chosen:
+            continue
+        if any(t.ext in UNTAGGABLE_EXTS for t in album.tracks):
+            continue
+        targets.append(album)
+    failed: dict[int, str] = {}
+    tagged = 0
+    for i, album in enumerate(targets, 1):
+        if sys.stderr.isatty():
+            print(f"\rwriting tags… {i}/{len(targets)}", end="", file=sys.stderr, flush=True)
+        result = write_album(album, matches[id(album)].chosen.release)
+        if result.ok:
+            tagged += 1
+        else:
+            failed[id(album)] = result.failed[0][1]
+    if sys.stderr.isatty():
+        print("\r" + " " * 40 + "\r", end="", file=sys.stderr)
+    return tagged, failed
+
+
+def _apply_match_outcomes(plan, failed: dict[int, str]) -> None:
+    # Decide from the match now that tags (when there was one) are on the files.
+    for album in plan.albums:
+        match = album.match
+        if match is None:
+            continue
+        if match.status == API_ERROR:
+            album.status = NEEDS_LOOKUP  # leave it, so the next run can try again
+            continue
+        if id(album.album) in failed:
+            album.status = REVIEW
+            album.issues.append(f"tag_write_failed: {failed[id(album.album)]}")
+            continue
+        if match.status in (NO_MATCH, AMBIGUOUS):
+            album.status = REVIEW
+            album.issues.append(match.status if not match.reason else f"{match.status}: {match.reason}")
 
 
 def _folder(path: Path) -> Path:
@@ -110,28 +170,51 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"error: {problem}", file=sys.stderr)
         return 2
 
-    plan, counts = _make_plan(source, library)
-    title = "seeksorter run" if args.apply else "seeksorter run: read-only mode (add --apply to move files)"
-    print_summary(plan, counts, sys.stdout, verbose=args.verbose, tree=args.tree, title=title)
-    _write_reports(args, plan)
+    result, grouping, config = _scan_group(source)
+    counts = {"audio": len(result.tracks), "lyrics": len(result.lyrics), "other": len(result.others)}
+    matches = {} if args.no_match else _match_list(grouping.albums, args)
+
+    def publish(plan, tagged: int = 0) -> None:
+        for album in plan.albums:
+            album.match = matches.get(id(album.album))
+        if args.apply and not args.no_match:
+            _apply_match_outcomes(plan, failed)
+        title = "seeksorter run" if args.apply else "seeksorter run: read-only mode (add --apply to move files)"
+        print_summary(plan, counts, sys.stdout, verbose=args.verbose, tree=args.tree, title=title)
+        _write_reports(args, plan)
+        if args.apply and not args.no_match:
+            problems = len(failed)
+            print(f"Tags: wrote {tagged} album(s)" + (f", {problems} failed" if problems else ""))
+
     if not args.apply:
+        publish(build_plan(grouping, result.root, config, library_root=library))
         return 0
 
     with _locked(args.db):
+        failed = {}
+        tagged = 0
+        if matches:
+            tagged, failed = _write_matched(grouping, matches)
+        plan = build_plan(grouping, result.root, config, library_root=library)
+        publish(plan, tagged)
         journal = Journal(args.db)
-        result = apply_plan(plan, roots, journal)
+        applied = apply_plan(plan, roots, journal)
         journal.close()
 
-    print(f"Run {result.run_id}: moved {result.moved['library']} file(s) to the library, "
-          f"{result.moved['review']} to {roots.review.name}/")
-    if result.waiting:
-        print(f"Left in place because release type unknown (needs a MusicBrainz lookup): {len(result.waiting)} album(s)")
-    for label, reason in result.skipped:
+    print(f"Run {applied.run_id}: moved {applied.moved['library']} file(s) to the library, "
+          f"{applied.moved['review']} to {roots.review.name}/")
+    held = [a for a in plan.albums if a.match and a.match.status == API_ERROR]
+    lookup = [a for a in plan.albums if a.status == NEEDS_LOOKUP and a not in held]
+    if held:
+        print(f"Left in place because MusicBrainz could not be reached: {len(held)} album(s)")
+    if lookup:
+        print(f"Left in place because release type unknown (needs a MusicBrainz lookup): {len(lookup)} album(s)")
+    for label, reason in applied.skipped:
         print(f"Skipped {label}: {reason}")
-    for error in result.errors:
+    for error in applied.errors:
         print(f"error: {error}", file=sys.stderr)
-    print(f"Undo with: seeksorter undo {result.run_id}")
-    return 1 if result.errors else 0
+    print(f"Undo with: seeksorter undo {applied.run_id}")
+    return 1 if applied.errors else 0
 
 
 def cmd_undo(args: argparse.Namespace) -> int:
@@ -185,14 +268,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "run",
         help="sort SOURCE into the library (dry run unless --apply)",
-        description="Plan how to sort SOURCE into LIBRARY and move the files (with --apply). "
-        "Albums that need a human go to _review/",
+        description="Look each album up on MusicBrainz. With --apply, write tags and move the files."
+        "Untaggable albums go to _review/. A dry run only prints the plan.",
     )
     p.add_argument("source", type=Path, help="folder to sort, e.g. ~/Music/downloads")
     p.add_argument("--library", type=Path, required=True, help="library folder, e.g. ~/Music/library")
     p.add_argument("--review", type=Path, help="default: _review next to the library folder")
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"journal (default: {DEFAULT_DB})")
-    p.add_argument("--apply", action="store_true", help="actually move the files")
+    p.add_argument("--apply", action="store_true", help="write MusicBrainz tags, then move the files")
+    p.add_argument("--no-match", action="store_true", help="skip the MusicBrainz lookups and tag writing")
+    p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT)")
+    p.add_argument("--mb-cache", type=Path, default=DEFAULT_MB_CACHE, help=f"lookup cache (default: {DEFAULT_MB_CACHE})")
     _add_report_options(p)
     p.set_defaults(func=cmd_run)
 

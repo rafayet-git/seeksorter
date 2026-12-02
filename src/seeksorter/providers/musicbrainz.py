@@ -40,6 +40,8 @@ class RTrack:
     position: int
     title: str
     length: float | None  # seconds
+    artist: str = ""  # track artist credit; empty means the release's artist
+    id: str = ""  # release track id, or the recording id when the response has no track id
 
 
 @dataclass(frozen=True)
@@ -69,11 +71,15 @@ class Release:
         return f"https://musicbrainz.org/release/{self.id}"
 
 
-def parse_release(data: dict) -> Release:
-    credit = "".join(
-        (c.get("name") or c.get("artist", {}).get("name", "")) + c.get("joinphrase", "")
-        for c in data.get("artist-credit", [])
+def _credit(credits) -> str:
+    return "".join(
+        (c.get("name") or (c.get("artist") or {}).get("name", "")) + (c.get("joinphrase") or "")
+        for c in credits or []
     )
+
+
+def parse_release(data: dict) -> Release:
+    credit = _credit(data.get("artist-credit"))
     group = data.get("release-group") or {}
     types: list[str] = []
     for raw in [group.get("primary-type"), *group.get("secondary-types", [])]:
@@ -84,8 +90,13 @@ def parse_release(data: dict) -> Release:
     for m in data.get("media", []):
         tracks = []
         for t in m.get("tracks", []):
-            ms = t.get("length") or (t.get("recording") or {}).get("length")
-            tracks.append(RTrack(int(t["position"]), t["title"], ms / 1000 if ms else None))
+            recording = t.get("recording") or {}
+            ms = t.get("length") or recording.get("length")
+            artist = _credit(t.get("artist-credit")) or _credit(recording.get("artist-credit")) or credit
+            tracks.append(RTrack(
+                int(t["position"]), t["title"], ms / 1000 if ms else None,
+                artist, t.get("id") or recording.get("id") or "",
+            ))
         media.append(Medium(int(m["position"]), tuple(tracks)))
     return Release(
         id=data["id"],

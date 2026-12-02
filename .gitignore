@@ -221,4 +221,5 @@ __marimo__/
 .streamlit/secrets.toml
 
 # seeksorter runtime state (config with secrets, SQLite journal, logs)
-/data/
+data/
+temp/
