@@ -42,13 +42,9 @@ def _user_agent(args: argparse.Namespace) -> str:
     return f"seeksorter/{__version__}" + (f" ( {contact} )" if contact else "")
 
 
-def _open_mb(args: argparse.Namespace) -> MusicBrainz:
-    return MusicBrainz(args.mb_cache, _user_agent(args))
-
-
-def _match_list(albums, args: argparse.Namespace) -> dict[int, Match]:
+def _match_list(albums, mb_cache: Path, user_agent: str) -> dict[int, Match]:
     # Look every album up on MusicBrainz and cache results
-    mb = _open_mb(args)
+    mb = MusicBrainz(mb_cache, user_agent)
     matches: dict[int, Match] = {}
     try:
         total = len(albums)
@@ -63,11 +59,14 @@ def _match_list(albums, args: argparse.Namespace) -> dict[int, Match]:
     return matches
 
 
-def _write_matched(grouping: Grouping, matches: dict[int, Match], covers: CoverArt) -> tuple[int, dict[int, str]]:
+def _write_matched(
+    grouping: Grouping, matches: dict[int, Match], covers: CoverArt, skip: set[int] | None = None
+) -> tuple[int, dict[int, str]]:
+    skip = skip or set()
     targets = []
     for album in grouping.albums:
         match = matches.get(id(album))
-        if not match or not match.chosen:
+        if not match or not match.chosen or id(album) in skip:
             continue
         if any(t.ext in UNTAGGABLE_EXTS for t in album.tracks):
             continue
@@ -128,7 +127,7 @@ def cmd_scan(args: argparse.Namespace) -> int:
         return 2
     library = _folder(args.library) if args.library else None
     result, grouping, config = _scan_group(source)
-    matches = {} if args.no_match else _match_list(grouping.albums, args)
+    matches = {} if args.no_match else _match_list(grouping.albums, args.mb_cache, _user_agent(args))
     plan = build_plan(grouping, result.root, config, library_root=library, matches=matches)
     for album in plan.albums:
         album.match = matches.get(id(album.album))
@@ -139,6 +138,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+class JournalBusy(RuntimeError):
+    """Another seeksorter run is using this journal."""
+
+
 @contextmanager
 def _locked(db_path: Path):
     # Only one run at a time may touch the library
@@ -147,7 +150,7 @@ def _locked(db_path: Path):
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("error: another seeksorter run is already using this journal")
+            raise JournalBusy("another seeksorter run is already using this journal")
         yield
 
 
@@ -165,6 +168,49 @@ def _confirm(plan, args: argparse.Namespace) -> bool:
         print("Not a terminal: pass --yes to go ahead without asking.", file=sys.stderr)
         return False
     return input(question + " [y/N] ").strip().lower() in ("y", "yes")
+
+
+def _commit(
+    source: Path,
+    library: Path,
+    review: Path,
+    db: Path,
+    mb_cache: Path,
+    user_agent: str,
+    grouping: Grouping,
+    matches: dict[int, Match],
+    *,
+    no_match: bool = False,
+    skip: set[int] | None = None,
+):
+    # Write tags and move. Skipped albums are sent to review.
+    roots = Roots(source=source, library=library, review=review)
+    problems = check_roots(roots)
+    if problems:
+        raise RuntimeError("; ".join(problems))
+    skip = skip or set()
+    with _locked(db):
+        failed: dict[int, str] = {}
+        tagged = 0
+        if matches:
+            covers = CoverArt(mb_cache.with_name("coverart.db"), user_agent)
+            try:
+                tagged, failed = _write_matched(grouping, matches, covers, skip=skip)
+            finally:
+                covers.close()
+        plan = build_plan(grouping, source, Config(), library_root=library, matches=matches)
+        for album in plan.albums:
+            album.match = matches.get(id(album.album))
+        if not no_match:
+            _apply_match_outcomes(plan, failed)
+        for album in plan.albums:
+            if id(album.album) in skip:
+                album.status = REVIEW
+                album.issues = ["incomplete"]
+        journal = Journal(db)
+        applied = apply_plan(plan, roots, journal)
+        journal.close()
+    return applied, plan, tagged, failed, roots
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -186,7 +232,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     result, grouping, config = _scan_group(source)
     counts = {"audio": len(result.tracks), "lyrics": len(result.lyrics), "other": len(result.others)}
-    matches = {} if args.no_match else _match_list(grouping.albums, args)
+    matches = {} if args.no_match else _match_list(grouping.albums, args.mb_cache, _user_agent(args))
 
     def outcomes(plan, failed: dict[int, str]):
         for album in plan.albums:
@@ -203,22 +249,12 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("Nothing was changed.")
         return 0
 
-    with _locked(args.db):
-        failed: dict[int, str] = {}
-        tagged = 0
-        if matches:
-            covers = CoverArt(args.mb_cache.with_name("coverart.db"), _user_agent(args))
-            try:
-                tagged, failed = _write_matched(grouping, matches, covers)
-            finally:
-                covers.close()
-        plan = build_plan(grouping, result.root, config, library_root=library, matches=matches)
-        outcomes(plan, failed)
-        if matches:
-            print(f"Tags: wrote {tagged} album(s)" + (f", {len(failed)} failed" if failed else ""))
-        journal = Journal(args.db)
-        applied = apply_plan(plan, roots, journal)
-        journal.close()
+    applied, plan, tagged, failed, roots = _commit(
+        source, library, roots.review, args.db, args.mb_cache, _user_agent(args),
+        grouping, matches, no_match=args.no_match,
+    )
+    if matches:
+        print(f"Tags: wrote {tagged} album(s)" + (f", {len(failed)} failed" if failed else ""))
 
     print(f"Run {applied.run_id}: moved {applied.moved['library']} file(s) to the library, "
           f"{applied.moved['review']} to {roots.review.name}/")
@@ -234,6 +270,42 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"error: {error}", file=sys.stderr)
     print(f"Undo with: seeksorter undo {applied.run_id}")
     return 1 if applied.errors else 0
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .server import Service, Settings
+
+    library = _folder(args.library)
+    downloads = _folder(args.downloads)
+    review = _folder(args.review) if args.review else library.parent / "_review"
+    problems = check_roots(Roots(source=downloads, library=library, review=review))
+    if problems:
+        for problem in problems:
+            print(f"error: {problem}", file=sys.stderr)
+        return 2
+    token = args.token or os.environ.get("SEEKSORTER_TOKEN") or ""
+    if not token:
+        print("error: set --token or SEEKSORTER_TOKEN", file=sys.stderr)
+        return 2
+    settings = Settings(
+        downloads=downloads,
+        downloads_prefix=args.downloads_prefix or str(downloads),
+        library=library,
+        review=review,
+        db=args.db,
+        mb_cache=args.mb_cache,
+        user_agent=_user_agent(args),
+        token=token,
+        settle_minutes=args.settle_minutes,
+        retry_minutes=args.retry_minutes,
+        give_up_hours=args.give_up_hours,
+        sweep_minutes=args.sweep_minutes,
+        host=args.host,
+        port=args.port,
+    )
+    print(f"Listening on http://{args.host}:{args.port}/hook")
+    Service(settings).serve()
+    return 0
 
 
 def cmd_undo(args: argparse.Namespace) -> int:
@@ -296,10 +368,33 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"journal (default: {DEFAULT_DB})")
     p.add_argument("-y", "--yes", action="store_true", help="don't ask for confirmation")
     p.add_argument("--no-match", action="store_true", help="skip the MusicBrainz lookups and tag writing")
-    p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT)")
+    p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT as an environment variable)")
     p.add_argument("--mb-cache", type=Path, default=DEFAULT_MB_CACHE, help=f"lookup cache (default: {DEFAULT_MB_CACHE})")
     _add_report_options(p)
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser(
+        "serve",
+        help="watch an slskd downloads folder and sort it",
+        description="Listen for slskd's DownloadDirectoryComplete webhook and sort the album from the folder."
+        "The downloads folder is also scanned every 30 minutes if a webhook is missed."
+        "An album that is missing tracks inside a disc that is present waits up to 24 hours, then goes to review.",
+    )
+    p.add_argument("--downloads", type=Path, required=True, help="the folder that albums are downloaded into")
+    p.add_argument("--downloads-prefix", help="path slskd uses for the downloads folder in the webhook (default: the same as --downloads)")
+    p.add_argument("--library", type=Path, required=True, help="library folder")
+    p.add_argument("--review", type=Path, help="default: _review next to the library folder")
+    p.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"journal (default: {DEFAULT_DB})")
+    p.add_argument("--token", help="shared secret slskd sends in the X-Seeksorter-Token header (or set SEEKSORTER_TOKEN as an environment variable)")
+    p.add_argument("--host", default="0.0.0.0")
+    p.add_argument("--port", type=int, default=8123)
+    p.add_argument("--settle-minutes", type=float, default=2, help="how long a folder must sit unchanged before it is sorted")
+    p.add_argument("--retry-minutes", type=float, default=30, help="how often a short album is tried again")
+    p.add_argument("--give-up-hours", type=float, default=24, help="after this, a short album goes to review")
+    p.add_argument("--sweep-minutes", type=float, default=30, help="how often folders with no webhook are picked up")
+    p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT as an environment variable)")
+    p.add_argument("--mb-cache", type=Path, default=DEFAULT_MB_CACHE, help=f"lookup cache (default: {DEFAULT_MB_CACHE})")
+    p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("undo", help="move the files of a run back where they came from")
     p.add_argument("run_id", type=int, nargs="?", help="ID of the run to undo (default: last run)")
@@ -311,7 +406,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except JournalBusy as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

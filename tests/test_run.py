@@ -94,3 +94,21 @@ def test_prompt_answer_decides(tmp_path, make_track, monkeypatch):
     monkeypatch.setattr("builtins.input", lambda prompt="": "y")
     assert sort(tmp_path) == 0
     assert files(tmp_path) != before
+
+
+def test_serve_refuses_a_library_inside_the_downloads_folder(tmp_path, capsys):
+    (tmp_path / "dl" / "lib").mkdir(parents=True)
+    code = main(["serve", "--downloads", str(tmp_path / "dl"), "--library", str(tmp_path / "dl" / "lib"),
+                 "--token", "x", "--db", str(tmp_path / "db")])
+    assert code == 2
+    assert "separate folders" in capsys.readouterr().err
+
+
+def test_run_reports_a_busy_journal(tmp_path, make_track, capsys):
+    from seeksorter.cli import _locked
+
+    make_track(tmp_path / "main" / "d" / "1.flac", tracknumber="1", title="One", **ALBUM)
+    with _locked(tmp_path / "data" / "db"):
+        assert sort(tmp_path, "--yes") == 1
+    assert "already using this journal" in capsys.readouterr().err
+    assert (tmp_path / "main" / "d" / "1.flac").is_file()

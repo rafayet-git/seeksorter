@@ -84,8 +84,8 @@ This step is unchanged. Moves happen only after the user confirms (`run` asks; `
 
 These are kept as designed in old plan §3.1, summarized here:
 
-1. **Webhook.** slskd POSTs `DownloadDirectoryComplete` to `http://seeksorter:8080/hook` with a shared-secret header. seeksorter maps `/downloads/X` → `/music/download/X`, checks the path stays inside the downloads root, and queues a job in SQLite.
-2. **Settle check.** A job runs only once no file in the folder has changed for `settle_minutes` (default 2) and nothing for it remains in slskd's `incomplete/`.
+1. **Webhook.** slskd POSTs `DownloadDirectoryComplete` to `http://seeksorter:8123/hook` with a shared-secret header. seeksorter maps `/downloads/X` → `/music/download/X`, checks the path stays inside the downloads root, and queues a job in memory.
+2. **Settle check.** A job runs only once no file in the folder has changed for `settle_minutes` (default 2).
 3. **Completeness.** After the MusicBrainz match, if tracks are missing *within* a disc that is present, the job waits and retries (every 30 min, up to 24 h), then goes to review as `incomplete`. Missing whole discs are fine.
 4. **Sweep.** Every 30 min, any folder in `download/` with no job goes through the same settle check. This covers missed webhooks and restarts.
 
@@ -97,10 +97,9 @@ This is kept as designed in old plan §9. seeksorter runs as its own container i
 
 - it runs as user `1000:1000`;
 - it uses the same `/home/tera/Music:/music` mount as slskd;
-- it has a read-only mount of `incomplete/`;
-- `data/` holds `config.yml`, the job and journal database, and the MusicBrainz cache.
+- `data/` holds `config.yml`, the journal database, and the MusicBrainz cache.
 
-slskd's `integrations.webhooks` points at `http://seeksorter:8080/hook`.
+slskd's `integrations.webhooks` points at `http://seeksorter:8123/hook`.
 
 ## Plan vs. apply
 
@@ -138,8 +137,7 @@ src/seeksorter/
     coverart.py    NEW  CAA → Deezer → iTunes
   identify.py      NEW  candidate search + scoring + per-disc completeness
   tag.py           NEW  build new tags, write, verify, embed art
-  server.py        NEW  webhook endpoint, job queue, settle check, sweep
-  db.py            NEW  jobs table (journal.py keeps the move journal)
+  server.py        NEW  webhook endpoint, in-memory job queue, settle check, sweep
   plan.py          DONE: needs_lookup removed, matched albums planned from their release; `held` for albums left in place (the artist fallback chain and junk handling are already gone)
   cli.py           WIRE identify → tag → plan into scan/run, add serve
 Dockerfile         NEW
@@ -159,7 +157,7 @@ To do:
 - [x] **2. Tag writing.** `run` (confirmed) on a copy of `~/Music` writes tags that re-read correctly, then moves the albums. `undo` puts the files back.
 - [x] **3. Plan from new tags.** The dry-run tree for `~/Music` looks right. `needs_lookup` is gone.
 - [x] **4. Cover art (CAA → Deezer → iTunes).** Tracks with no art get one. Existing art is untouched.
-- [ ] **5. Webhook + settle check + sweep.** A replayed `DownloadDirectoryComplete` POST is processed. A partial album waits, then goes to review.
+- [x] **5. Webhook + settle check + sweep.** A replayed `DownloadDirectoryComplete` POST is processed. A partial album waits, then goes to review.
 - [ ] **6. Docker + server deploy.** A real slskd download is sorted automatically.
 - [ ] **7. Migrate `main/` on the server.** `main/` is sorted into `library/`, the review folder is worked through, and the slskd share is switched to `library/`.
 

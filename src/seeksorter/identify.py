@@ -20,6 +20,7 @@ API_ERROR = "api_error"  # MusicBrainz unreachable: try again later, don't send 
 ACCEPT_SCORE = 0.90
 ACCEPT_MARGIN = 0.05  # lead over the best release from a different release group
 MIN_SCORE = 0.50  # below this the best candidate is not "ambiguous"
+PARTIAL_SCORE = 0.75  # a short album (tracks missing from a disc) still scores about this well
 MAX_CANDIDATES = 5
 DURATION_TOLERANCE = 3.0  # seconds
 TIE_WINDOW = 0.02  # releases of one group this close to the best are interchangeable
@@ -239,6 +240,17 @@ def _interleave(lists: list[list[str]]) -> list[str]:
             if rank < len(ids) and ids[rank] not in seen:
                 seen.append(ids[rank])
     return seen
+
+
+def missing_within_disc(match: Match) -> bool:
+    # A disc that is present is short of the release: wait for the rest. (only used on serve)
+    candidate = match.chosen if match.chosen is not None else (match.candidates[0] if match.candidates else None)
+    return (
+        match.status in (MATCHED, AMBIGUOUS)
+        and candidate is not None
+        and not candidate.count_ok
+        and candidate.score >= PARTIAL_SCORE
+    )
 
 
 def identify(album: Album, mb: MusicBrainz) -> Match:
