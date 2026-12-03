@@ -160,7 +160,7 @@ def _confirm(plan, args: argparse.Namespace) -> bool:
     if ready == 0 and review == 0:
         return False
     what = "move files" if args.no_match else "write tags and cover art, then move files"
-    question = f"This will {what}: {ready} album(s) to the library, {review} item(s) to review.\nContinue?"
+    question = f"This will {what}:\n\t{ready} album(s) to the library\n\t{review} album(s) to review\nContinue?"
     if args.yes:
         print(question + " yes")
         return True
