@@ -14,9 +14,10 @@ from .group import Album, Grouping, disc_folder_number, normalize
 
 if TYPE_CHECKING:
     from .identify import Match
+    from .providers.musicbrainz import Release
 
 READY = "ready"
-NEEDS_LOOKUP = "needs_lookup"
+HELD = "held"  # Used when MusicBrainz cannot be used
 REVIEW = "review"
 
 _ZERO_WIDTH = dict.fromkeys(map(ord, "​‌‍⁠﻿­"), None)
@@ -113,7 +114,8 @@ def _resolve_artist(plan: AlbumPlan) -> None:
     plan.albumartist = _most_common(present)
 
 
-def plan_album(album: Album, config: Config) -> AlbumPlan:
+def plan_album(album: Album, config: Config, release: Release | None = None) -> AlbumPlan:
+    # Plan an album based off tags and MB release
     plan = AlbumPlan(album=album)
     tracks = album.tracks
 
@@ -121,29 +123,33 @@ def plan_album(album: Album, config: Config) -> AlbumPlan:
         if t.error:
             plan.issues.append(f"{t.path.name}: {t.error}")
 
-    # Check album tags
-    plan.title = _most_common([t.album for t in tracks if t.album])
-    if not plan.title:
-        if all(t.title and t.artist for t in tracks):
-            plan.issues.append(f"no album tag, {len(tracks)} track(s) tagged with only artist/title")
-        else:
-            plan.issues.append("untagged")
-    elif len({normalize(t.album) for t in tracks if t.album}) > 1:
-        plan.issues.append("inconsistent album tags")
+    if release is not None:
+        plan.title, plan.albumartist, plan.year = release.title, release.artist, release.year
+        plan.category = category_for(release.release_types)
+    else:
+        # Check album tags
+        plan.title = _most_common([t.album for t in tracks if t.album])
+        if not plan.title:
+            if all(t.title and t.artist for t in tracks):
+                plan.issues.append(f"no album tag, {len(tracks)} track(s) tagged with only artist/title")
+            else:
+                plan.issues.append("untagged")
+        elif len({normalize(t.album) for t in tracks if t.album}) > 1:
+            plan.issues.append("inconsistent album tags")
 
-    _resolve_artist(plan)
-    plan.year = _most_common([t.year for t in tracks if t.year])
-    if len({t.year for t in tracks if t.year}) > 1:
-        plan.warnings.append(f"tracks have mixed years, using {plan.year}")
+        _resolve_artist(plan)
+        plan.year = _most_common([t.year for t in tracks if t.year])
+        if len({t.year for t in tracks if t.year}) > 1:
+            plan.warnings.append(f"tracks have mixed years, using {plan.year}")
 
-    # Check id's from musicbrainz
-    mb_ids = {t.mb_albumid for t in tracks if t.mb_albumid}
-    if len(mb_ids) > 1:
-        plan.issues.append(f"tracks belong to {len(mb_ids)} different MusicBrainz releases")
+        # Check id's from musicbrainz
+        mb_ids = {t.mb_albumid for t in tracks if t.mb_albumid}
+        if len(mb_ids) > 1:
+            plan.issues.append(f"tracks belong to {len(mb_ids)} different MusicBrainz releases")
 
-    type_votes = Counter(t.release_types for t in tracks if t.release_types)
-    release_types = type_votes.most_common(1)[0][0] if type_votes else ()
-    plan.category = category_for(release_types, any(t.is_compilation for t in tracks))
+        type_votes = Counter(t.release_types for t in tracks if t.release_types)
+        release_types = type_votes.most_common(1)[0][0] if type_votes else ()
+        plan.category = category_for(release_types, any(t.is_compilation for t in tracks))
 
     # Check files that cannot be tagged
     untaggable = sorted({t.ext for t in tracks if t.ext in UNTAGGABLE_EXTS})
@@ -153,18 +159,19 @@ def plan_album(album: Album, config: Config) -> AlbumPlan:
     if len(formats) > 1:
         plan.warnings.append(f"mixed formats: {', '.join(sorted(formats))}")
 
-    # Check missing/duplicate tags
-    no_number = [t for t in tracks if t.tracknumber is None]
-    no_title = [t for t in tracks if not t.title]
-    if no_number:
-        plan.issues.append(f"{len(no_number)} track(s) without a track number")
-    if no_title:
-        plan.issues.append(f"{len(no_title)} track(s) without a title")
+    if release is None:
+        # Check missing/duplicate tags
+        no_number = [t for t in tracks if t.tracknumber is None]
+        no_title = [t for t in tracks if not t.title]
+        if no_number:
+            plan.issues.append(f"{len(no_number)} track(s) without a track number")
+        if no_title:
+            plan.issues.append(f"{len(no_title)} track(s) without a title")
 
-    positions = Counter((t.discnumber or 1, t.tracknumber) for t in tracks if t.tracknumber is not None)
-    dupes = sorted(f"{d}-{n:02d}" for (d, n), c in positions.items() if c > 1)
-    if dupes:
-        plan.issues.append(f"duplicate track numbers: {', '.join(dupes[:5])}")
+        positions = Counter((t.discnumber or 1, t.tracknumber) for t in tracks if t.tracknumber is not None)
+        dupes = sorted(f"{d}-{n:02d}" for (d, n), c in positions.items() if c > 1)
+        if dupes:
+            plan.issues.append(f"duplicate track numbers: {', '.join(dupes[:5])}")
 
     no_art = sum(1 for t in tracks if not t.has_art)
     if no_art:
@@ -178,8 +185,9 @@ def plan_album(album: Album, config: Config) -> AlbumPlan:
 
     if plan.issues:
         plan.status = REVIEW
-    elif plan.category is None:
-        plan.status = NEEDS_LOOKUP
+    elif plan.category is None and release is None:
+        plan.status = HELD
+        plan.warnings.append("release type unknown, run with MusicBrainz matching to place it")
     return plan
 
 
@@ -259,8 +267,14 @@ def build_plan(
     scan_root: Path,
     config: Config,
     library_root: Path | None = None,
+    matches: dict[int, Match] | None = None,
 ) -> LibraryPlan:
-    albums = [plan_album(album, config) for album in grouping.albums]
+    # matches: id(album) -> Match; matched albums are planned from the release they will be tagged with
+    matches = matches or {}
+    albums = []
+    for album in grouping.albums:
+        match = matches.get(id(album))
+        albums.append(plan_album(album, config, match.chosen.release if match and match.chosen else None))
     _unify_artist_folders(albums)
 
     # Two source albums landing in the same folder (e.g. the same album downloaded twice).

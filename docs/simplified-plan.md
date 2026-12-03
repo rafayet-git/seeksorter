@@ -141,7 +141,7 @@ src/seeksorter/
   tag.py           NEW  build new tags, write, verify, embed art
   server.py        NEW  webhook endpoint, job queue, settle check, sweep
   db.py            NEW  jobs table (journal.py keeps the move journal)
-  plan.py          REMOVE needs_lookup (the artist fallback chain and junk handling are already gone)
+  plan.py          DONE: needs_lookup removed, matched albums planned from their release; `held` for albums left in place (the artist fallback chain and junk handling are already gone)
   cli.py           WIRE identify → tag → plan into scan/run, add serve
 Dockerfile         NEW
 ```
@@ -158,7 +158,7 @@ To do:
 
 - [x] **1. MusicBrainz client + identify + scoring (rebuild).** `seeksorter scan ~/Music` prints a match and score for every album. Recorded API responses make the tests run offline.
 - [x] **2. Tag writing.** `run --apply` on a copy of `~/Music` writes tags that re-read correctly, then moves the albums. `undo` puts the files back.
-- [ ] **3. Plan from new tags.** The dry-run tree for `~/Music` looks right. `needs_lookup` is gone.
+- [x] **3. Plan from new tags.** The dry-run tree for `~/Music` looks right. `needs_lookup` is gone.
 - [ ] **4. Cover art (CAA → Deezer → iTunes).** Tracks with no art get one. Existing art is untouched.
 - [ ] **5. Webhook + settle check + sweep.** A replayed `DownloadDirectoryComplete` POST is processed. A partial album waits, then goes to review.
 - [ ] **6. Docker + server deploy.** A real slskd download is sorted automatically.

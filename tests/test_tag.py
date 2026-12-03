@@ -287,3 +287,15 @@ def test_tags_round_trip_every_format(tmp_path, silent, ext, codec):
     assert track.mb_albumid == DISCOVERY["id"]
     assert track.tag("musicbrainz_releasegroupid") == DISCOVERY["release-group"]["id"]
     assert track.tag("musicbrainz_trackid")
+
+
+def test_dry_run_plans_from_the_match_and_apply_agrees(tmp_path, make_track, monkeypatch, capsys):
+    _album(tmp_path, make_track)  # tags say "discovery (320kbps)" / "daft punk", no release type
+    use_fake(monkeypatch, FakeMB([DISCOVERY]))
+
+    assert _run(tmp_path) == 0
+    planned = "library/Daft Punk/Albums/(2001) Discovery"
+    assert planned in capsys.readouterr().out
+
+    assert _run(tmp_path, "--apply") == 0
+    assert (tmp_path / planned).is_dir()

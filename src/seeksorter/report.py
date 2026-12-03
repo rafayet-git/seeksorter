@@ -10,11 +10,11 @@ from typing import TextIO
 
 from .group import normalize
 from .identify import AMBIGUOUS, API_ERROR, MATCHED, NO_MATCH
-from .plan import NEEDS_LOOKUP, READY, REVIEW, AlbumPlan, LibraryPlan
+from .plan import HELD, READY, REVIEW, AlbumPlan, LibraryPlan
 
 _STATUS_HELP = {
-    READY: "can be placed using existing tags",
-    NEEDS_LOOKUP: "release type unknown, needs a MusicBrainz lookup",
+    READY: "matched, can be placed",
+    HELD: "left in place for MusicBrainz scan",
     REVIEW: "needs a look before moving",
 }
 
@@ -70,15 +70,17 @@ def print_summary(
     p(f"Files:  {counts['audio']} audio, {counts['lyrics']} lyrics, {counts['other']} other")
     p()
     p(f"Albums: {len(plan.albums)}")
-    for status in (READY, NEEDS_LOOKUP, REVIEW):
-        p(f"  {status:<13} {plan.count(status):>4}   {_STATUS_HELP[status]}")
-    matches = [a.match.status for a in plan.albums if a.match]
-    if matches:
-        p("MusicBrainz: " + ", ".join(
-            f"{matches.count(s)} {s}" for s in (MATCHED, AMBIGUOUS, NO_MATCH, API_ERROR) if matches.count(s)))
+    for status in (READY, HELD, REVIEW):
+        if status == HELD and not plan.count(HELD):
+            continue
+        p(f"  {status:<7} {plan.count(status):>4}   {_STATUS_HELP[status]}")
+        if status == REVIEW:
+            for match_status in (AMBIGUOUS, NO_MATCH):
+                n = sum(1 for a in plan.albums if a.match and a.match.status == match_status)
+                p(f"    {match_status:<9} {n:>3}")
     p()
 
-    for status, heading in ((REVIEW, "REVIEW"), (NEEDS_LOOKUP, "NEEDS LOOKUP"), (READY, "READY")):
+    for status, heading in ((REVIEW, "REVIEW"), (HELD, "HELD"), (READY, "READY")):
         albums = [a for a in plan.albums if a.status == status]
         if not albums:
             continue
@@ -115,11 +117,11 @@ def print_tree(plan: LibraryPlan, out: TextIO) -> None:
     # Library layout
     tree: dict[str, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     for a in plan.albums:
-        if a.status != REVIEW and a.dest_dir is not None:
+        if a.status == READY and a.dest_dir is not None:
             artist, category, album = a.dest_dir.parts
             tree[artist][category].append(album)
 
-    print("-- RESULTING LIBRARY (ready + needs lookup) --", file=out)
+    print("-- RESULTING LIBRARY (ready) --", file=out)
     print("library/", file=out)
     artists = sorted(tree, key=str.casefold)
     for i, artist in enumerate(artists):

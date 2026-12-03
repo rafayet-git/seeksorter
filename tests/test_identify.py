@@ -434,6 +434,6 @@ def test_scan_prints_match_without_touching_files(tmp_path, make_track, capsys, 
     before = sorted(p.name for p in (tmp_path / "src").rglob("*"))
     assert main(["scan", str(tmp_path / "src"), "--mb-cache", str(tmp_path / "mb.db")]) == 0
     out = capsys.readouterr().out
-    assert "MusicBrainz: 1 matched" in out
+    assert "ambiguous" in out and "no_match" in out
     assert "Daft Punk - Discovery (2001)" in out
     assert sorted(p.name for p in (tmp_path / "src").rglob("*")) == before

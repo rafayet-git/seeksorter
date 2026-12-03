@@ -6,7 +6,7 @@ import pytest
 
 from seeksorter.config import Config
 from seeksorter.group import group
-from seeksorter.plan import NEEDS_LOOKUP, READY, REVIEW, LibraryPlan, build_plan
+from seeksorter.plan import HELD, READY, REVIEW, LibraryPlan, build_plan
 from seeksorter.scan import scan
 
 def run(root: Path, library: Path | None = None) -> LibraryPlan:
@@ -44,11 +44,11 @@ def test_complete_album_is_ready(tmp_path, make_track):
     assert a.warnings == []
 
 
-def test_missing_release_type_needs_lookup(tmp_path, make_track):
+def test_missing_release_type_is_held_without_a_match(tmp_path, make_track):
     tags = {k: v for k, v in ALBUM.items() if k != "releasetype"}
     make_track(tmp_path / "x" / "1.flac", tracknumber="1", title="T", **tags)
     a = by_source(run(tmp_path), "x")
-    assert a.status == NEEDS_LOOKUP
+    assert a.status == HELD
     assert a.dest_dir.parts[1] == "[type?]"
 
 

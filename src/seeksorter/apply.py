@@ -44,7 +44,7 @@ class Result:
     run_id: int | None = None
     moved: Counter = field(default_factory=Counter)  # kind -> files
     skipped: list[tuple[str, str]] = field(default_factory=list)  # (label, reason)
-    waiting: list[str] = field(default_factory=list)  # albums whose release type isn't known yet
+    waiting: list[str] = field(default_factory=list)  # albums left in place for now (held)
     errors: list[str] = field(default_factory=list)
 
 
@@ -79,7 +79,7 @@ def _target(root: Path, rel: Path) -> Path:
 
 
 def build_batches(plan: LibraryPlan, roots: Roots) -> tuple[list[Batch], list[str]]:
-    # Group the plan into moves (batches, albums waiting for a release type)
+    # Group the plan into moves (batches, held albums)
     batches: list[Batch] = []
     waiting: list[str] = []
     scan_root = plan.scan_root
@@ -92,7 +92,7 @@ def build_batches(plan: LibraryPlan, roots: Roots) -> tuple[list[Batch], list[st
             files = [t.path for t in a.album.tracks] + a.album.lyrics + a.album.others
             note = "; ".join(a.issues)
             moves = [PlannedMove(f, _target(roots.review, f.relative_to(scan_root)), roots.review, "review", note) for f in files]
-        else:  # NEEDS_LOOKUP
+        else:  # HELD
             waiting.append(label)
             continue
         if moves:
