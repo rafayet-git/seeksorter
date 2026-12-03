@@ -9,7 +9,7 @@ Companion to [rafayet-hossain-practicum-proposal.md](rafayet-hossain-practicum-p
 
 ## 1. What the data actually looks like
 
-Before designing anything, I surveyed the local copy of `~/Music/main` (`/home/balls/Music`) with a small mutagen script:
+Before designing anything, I surveyed the local copy of `~/Music/main` (`~/Music`) with a small mutagen script:
 
 | Measure | Value |
 |---|---|
@@ -135,7 +135,7 @@ seeksorter runs as **its own container** in the same `compose.yml`, not as a sls
 
 ### 3.1 Answering the instructor: how do we know an album is finished?
 
-slskd downloads each file into `incomplete/` (`/app/incomplete`, which is `/home/tera/slskd/incomplete` on the host). It moves each file to `downloads/` (`/downloads`, which is `/home/tera/Music/download` on the host) as soon as **that file** finishes. The instructor's concern is correct: files appear in `downloads/` one at a time, not as a whole album.
+slskd downloads each file into `incomplete/` (`/app/incomplete`, which is `~/slskd/incomplete` on the host). It moves each file to `downloads/` (`/downloads`, which is `~/Music/download` on the host) as soon as **that file** finishes. The instructor's concern is correct: files appear in `downloads/` one at a time, not as a whole album.
 
 slskd also publishes events, configured under `integrations:` in `slskd.yml`. A test download of Dr. Feelgood's *Down By The Jetty* (2 discs, M4A) logged:
 
@@ -238,7 +238,7 @@ The music library is the one thing this tool must not damage.
 - **Dry run by default.** `seeksorter run` prints the plan. `--apply` is required to change anything.
 - **Never overwrite.** If the album's destination folder already exists, the album goes to review (§4.4). If any destination file exists when files are about to move, that album is skipped and stays where it is.
 - **Never touch anything outside scope.** Sources are restricted to `download/` and `main/`, and destinations to `library/` and `_review/`. Every resolved path, after following symlinks, is checked against these roots before any move. `French Specials/` and `biz casual/` cannot be touched even by a bug in the grouping logic.
-- **Move, don't copy.** `download/`, `main/` and `library/` are all under `/home/tera/Music`, the same filesystem, so `os.rename` is atomic and instant even for 84 GB. Check this at startup (`st_dev`), and refuse to run if they are on different filesystems unless `--allow-copy` is given.
+- **Move, don't copy.** `download/`, `main/` and `library/` are all under `~/Music`, the same filesystem, so `os.rename` is atomic and instant even for 84 GB. Check this at startup (`st_dev`), and refuse to run if they are on different filesystems unless `--allow-copy` is given.
 - **Order of operations per album:** write tags to the source files → verify that mutagen can re-read them → move. A crash leaves either the original album or the finished album, never one split between both.
 - **Journal (SQLite).** Every move and tag change is recorded with the old values. `seeksorter undo <job-id>` restores the old paths and tags.
 - **seeksorter never deletes files.** Files are only moved (renamed) and never discarded, including `.nfo`, `.html` and other non-music files, which travel with their album.
@@ -270,7 +270,7 @@ Opening the folder in Picard and dropping it back into `download/` also still wo
 
 Only `main/` is migrated. It goes into the new `~/Music/library/`. This is a **one-time** run of the same pipeline in batch mode:
 
-1. **Develop against the local copy** (`/home/balls/Music`, a copy of `main/`). Run `seeksorter migrate ~/Music --library /tmp/test-library --report plan.csv` in dry-run mode, then read the CSV: source → destination, release type, confidence, reason.
+1. **Develop against the local copy** (`~/Music`, a copy of `main/`). Run `seeksorter migrate ~/Music --library /tmp/test-library --report plan.csv` in dry-run mode, then read the CSV: source → destination, release type, confidence, reason.
 2. Fix the rules and config until the plan looks right. Likely problem cases are `Kanye West (pre Donda)`, `Devil May Cry 5 …` (4 soundtracks in one folder), the `Pink Guy` discs, and `Various Artists` compilations.
 3. **Re-run on the server** (`seeksorter migrate /music/main`) with the same config. Review the plan there, then `--apply`. Batches can be limited (`--limit 10`) for the first few runs.
 4. **Duplicates inside `library/`.** An album whose destination folder already exists in `library/` goes to review (§4.4). Nothing is auto-deleted.
@@ -336,30 +336,30 @@ Current slskd setup (from `compose.yml` and `slskd.yml`):
 
 | In the slskd container | On the host | Notes |
 |---|---|---|
-| `/downloads` (`directories.downloads`) | `/home/tera/Music/download` | Finished files land here |
-| `/app/incomplete` (`directories.incomplete`) | `/home/tera/slskd/incomplete` | In-progress files |
-| `/music` | `/home/tera/Music` | Shares: `[Main]/music/main`, `French Specials`, `biz casual` |
+| `/downloads` (`directories.downloads`) | `~/Music/download` | Finished files land here |
+| `/app/incomplete` (`directories.incomplete`) | `~/slskd/incomplete` | In-progress files |
+| `/music` | `~/Music` | Shares: `[Main]/music/main`, `French Specials`, `biz casual` |
 | user | `1000:1000` | seeksorter must use the same UID |
 
-The empty `/home/tera/slskd/downloads/` folder is left over from before `directories.downloads` was changed, and is unused.
+The empty `~/slskd/downloads/` folder is left over from before `directories.downloads` was changed, and is unused.
 
-Add to `/home/tera/slskd/compose.yml`, using the **same `/music` mount** as slskd so paths line up:
+Add to `~/slskd/compose.yml`, using the **same `/music` mount** as slskd so paths line up:
 
 ```yaml
   seeksorter:
-    build: /home/tera/seeksorter
+    build: ~/seeksorter
     container_name: seeksorter
     restart: always
     user: "1000:1000"
     volumes:
-      - /home/tera/Music:/music
-      - /home/tera/slskd/incomplete:/slskd-incomplete:ro
-      - /home/tera/seeksorter/data:/data     # config.yml, seeksorter.db, logs (git-ignored)
+      - ~/Music:/music
+      - ~/slskd/incomplete:/slskd-incomplete:ro
+      - ~/seeksorter/data:/data     # config.yml, seeksorter.db, logs (git-ignored)
     environment:
       - SEEKSORTER_CONFIG=/data/config.yml
 ```
 
-**State lives in `/home/tera/seeksorter/data/`**, inside the checkout but listed in `.gitignore`. It holds `config.yml` (webhook token, optional slskd API key), `seeksorter.db` (job queue, undo journal, review list) and `logs/`. It survives `git pull` and image rebuilds. Don't run `git clean -fdx` in the checkout: it deletes ignored files, including the journal. Back up `data/` along with your music. A `config.example.yml` with no secrets is committed instead of the real config.
+**State lives in `~/seeksorter/data/`**, inside the checkout but listed in `.gitignore`. It holds `config.yml` (webhook token, optional slskd API key), `seeksorter.db` (job queue, undo journal, review list) and `logs/`. It survives `git pull` and image rebuilds. Don't run `git clean -fdx` in the checkout: it deletes ignored files, including the journal. Back up `data/` along with your music. A `config.example.yml` with no secrets is committed instead of the real config.
 
 The path mapping goes in seeksorter's `config.yml`:
 
@@ -395,8 +395,8 @@ Both containers are in the same compose project, so `seeksorter` resolves by ser
 
 Remaining checks on the server:
 
-- [ ] `/home/tera/Music` is a single filesystem (`stat -c %d` on `download/`, `main/` and the new `library/` should match).
-- [ ] Create `/home/tera/Music/library`, `/home/tera/Music/_review` and `/home/tera/seeksorter/data` owned by `1000:1000`.
+- [ ] `~/Music` is a single filesystem (`stat -c %d` on `download/`, `main/` and the new `library/` should match).
+- [ ] Create `~/Music/library`, `~/Music/_review` and `~/seeksorter/data` owned by `1000:1000`.
 
 Optional: send a push notification (e.g. ntfy) when an album lands in `_review/`.
 
