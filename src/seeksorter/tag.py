@@ -1,17 +1,23 @@
-"""Write MusicBrainz tags onto an album and check that they read back."""
+"""Write MusicBrainz tags onto an album and check that they read back. Includes cover art embedding."""
 
 from __future__ import annotations
 
+import base64
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import mutagen
 from mutagen.easymp4 import EasyMP4Tags
+from mutagen.flac import FLAC, Picture
+from mutagen.id3 import APIC
+from mutagen.mp3 import MP3
+from mutagen.mp4 import MP4, MP4Cover
 
 from .config import UNTAGGABLE_EXTS
 from .group import Album
 from .identify import _track_similar
+from .providers.coverart import CoverArt
 from .providers.musicbrainz import Medium, Release, RTrack
 from .scan import Track, read_track
 
@@ -296,7 +302,77 @@ def _refresh(track: Track, fresh: Track) -> None:
     track.error = fresh.error
 
 
-def write_album(album: Album, release: Release) -> TagResult:
+def embed_cover(path: Path, data: bytes, mime: str) -> None:
+    """Add a front cover. A file that already has art is left untouched.
+
+    PNG, JPEG, and WebP are embedded. M4A only stores PNG or JPEG.
+    """
+    ext = path.suffix.lower()
+    if mime not in {"image/jpeg", "image/png", "image/webp"}:
+        return
+    if ext in {".m4a", ".mp4"} and mime == "image/webp":
+        return
+    if ext == ".flac":
+        audio = FLAC(path)
+        if audio.pictures:
+            return
+        pic = Picture()
+        pic.data, pic.type, pic.mime = data, 3, mime
+        audio.add_picture(pic)
+        audio.save()
+        return
+    if ext == ".mp3":
+        audio = MP3(path)
+        if audio.tags is None:
+            audio.add_tags()
+        if any(str(k).startswith("APIC") for k in audio.tags.keys()):
+            return
+        audio.tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=data))
+        audio.save()
+        return
+    if ext in {".m4a", ".mp4"}:
+        audio = MP4(path)
+        if audio.tags is None:
+            audio.add_tags()
+        if audio.tags.get("covr"):
+            return
+        fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
+        audio.tags["covr"] = [MP4Cover(data, imageformat=fmt)]
+        audio.save()
+        return
+    if ext in {".ogg", ".oga", ".opus"}:
+        audio = mutagen.File(path)
+        if audio is None or audio.tags is None:
+            return
+        if "metadata_block_picture" in audio.tags:
+            return
+        pic = Picture()
+        pic.data, pic.type, pic.mime = data, 3, mime
+        audio.tags["metadata_block_picture"] = [base64.b64encode(pic.write()).decode("ascii")]
+        audio.save()
+
+
+def _fill_art(album: Album, release: Release, covers: CoverArt | None) -> None:
+    if covers is None or not any(not t.has_art for t in album.tracks):
+        return
+    try:
+        found = covers.find(release, album.others, album.root)
+    except Exception:
+        return  # no cover just means the album is sorted without one
+    if not found:
+        return
+    data, mime = found
+    for track in album.tracks:
+        if track.has_art:
+            continue
+        try:
+            embed_cover(track.path, data, mime)
+        except Exception:
+            continue
+        track.has_art = read_track(track.path).has_art
+
+
+def write_album(album: Album, release: Release, covers: CoverArt | None = None) -> TagResult:
     """Write the release onto the album. A failure leaves earlier files as they were written."""
     if any(t.ext in UNTAGGABLE_EXTS for t in album.tracks):
         bad = [t.path for t in album.tracks if t.ext in UNTAGGABLE_EXTS]
@@ -328,4 +404,6 @@ def write_album(album: Album, release: Release) -> TagResult:
             result.written += 1
         except Exception as exc:
             result.failed.append((track.path, str(exc)))
+    if result.ok:
+        _fill_art(album, release, covers)
     return result

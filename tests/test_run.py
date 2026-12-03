@@ -28,7 +28,7 @@ def test_apply_sorts_the_album(tmp_path, make_track):
     (tmp_path / "main" / "d" / "cover.jpg").write_bytes(b"img")
     (tmp_path / "main" / "d" / "album.nfo").write_text("junk")
 
-    assert sort(tmp_path, "--apply") == 0
+    assert sort(tmp_path, "--yes") == 0
 
     lib = "library/Daft Punk/Albums/(2001) Discovery"
     assert files(tmp_path) == [f"{lib}/01 One.flac", f"{lib}/album.nfo", f"{lib}/cover.jpg"]
@@ -37,7 +37,7 @@ def test_apply_sorts_the_album(tmp_path, make_track):
 
 def test_problem_album_goes_to_review(tmp_path, make_track):
     make_track(tmp_path / "main" / "wav stuff" / "1.wav")
-    assert sort(tmp_path, "--apply") == 0
+    assert sort(tmp_path, "--yes") == 0
     assert files(tmp_path) == ["_review/wav stuff/1.wav"]
 
 
@@ -45,7 +45,7 @@ def test_unknown_release_type_stays_put(tmp_path, make_track):
     make_track(tmp_path / "main" / "d" / "1.flac", tracknumber="1", title="One",
                albumartist="Daft Punk", album="Discovery")
     before = files(tmp_path)
-    assert sort(tmp_path, "--apply") == 0
+    assert sort(tmp_path, "--yes") == 0
     assert files(tmp_path) == before
 
 
@@ -55,7 +55,7 @@ def test_undo_restores_everything(tmp_path, make_track):
     make_track(tmp_path / "main" / "wav stuff" / "1.wav")
     before = files(tmp_path)
 
-    sort(tmp_path, "--apply")
+    sort(tmp_path, "--yes")
     assert files(tmp_path) != before
     assert main(["undo", "--db", str(tmp_path / "data" / "db")]) == 0
 
@@ -68,7 +68,7 @@ def test_existing_album_folder_goes_to_review(tmp_path, make_track):
     make_track(lib / "01 One.flac", tracknumber="1", title="One", **ALBUM)
     make_track(tmp_path / "main" / "d" / "2.flac", tracknumber="2", title="Two", **ALBUM)
 
-    sort(tmp_path, "--apply")
+    sort(tmp_path, "--yes")
     assert [p.name for p in lib.iterdir()] == ["01 One.flac"]  # library untouched
     assert files(tmp_path).count("_review/d/2.flac") == 1
 
@@ -77,6 +77,20 @@ def test_library_inside_source_is_refused(tmp_path, make_track):
     make_track(tmp_path / "main" / "d" / "1.flac", tracknumber="1", title="One", **ALBUM)
     before = files(tmp_path)
     code = main(["run", str(tmp_path / "main"), "--library", str(tmp_path / "main" / "library"),
-                 "--db", str(tmp_path / "data" / "db"), "--apply"])
+                 "--db", str(tmp_path / "data" / "db"), "--yes"])
     assert code == 2
     assert files(tmp_path) == before
+
+
+def test_prompt_answer_decides(tmp_path, make_track, monkeypatch):
+    make_track(tmp_path / "main" / "d" / "1.flac", tracknumber="1", title="One", **ALBUM)
+    before = files(tmp_path)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "n")
+    assert sort(tmp_path) == 0
+    assert files(tmp_path) == before
+
+    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
+    assert sort(tmp_path) == 0
+    assert files(tmp_path) != before

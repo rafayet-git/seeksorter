@@ -78,7 +78,7 @@ The planner reads the freshly written tags, so it works as it does today. After 
 
 ### 5. Move (done: `apply.py`)
 
-This step is unchanged. Moves happen only with `--apply`, are journaled, never overwrite, and remove emptied source folders.
+This step is unchanged. Moves happen only after the user confirms (`run` asks; `--yes` skips the question), are journaled, never overwrite, and remove emptied source folders.
 
 ## Triggering: slskd webhook, settle check, sweep
 
@@ -102,13 +102,12 @@ This is kept as designed in old plan §9. seeksorter runs as its own container i
 
 slskd's `integrations.webhooks` points at `http://seeksorter:8080/hook`.
 
-## Dry run vs. apply
+## Plan vs. apply
 
 | Command | Network | Writes tags/art | Moves files |
 |---|---|---|---|
 | `seeksorter scan DIR` | yes (cached) | no | no |
-| `seeksorter run DIR --library LIB` | yes (cached) | no | no |
-| `seeksorter run DIR --library LIB --apply` | yes (cached) | yes | yes |
+| `seeksorter run DIR --library LIB` | yes (cached) | only after you confirm (or `--yes`) | only after you confirm |
 | `seeksorter serve` | yes | yes | yes |
 | `seeksorter undo` | no | no | moves files back |
 
@@ -152,14 +151,14 @@ Already built:
 
 - [x] **Scan + group.** Running on `~/Music` prints the correct album list, including multi-album folders.
 - [x] **Path planner + dry run.** `seeksorter scan` prints the per-album plan and library tree. It can also write a CSV or JSON report.
-- [x] **Apply + journal + undo.** After `run --apply` and then `undo` on a copy of `~/Music`, the file list is identical to the original.
+- [x] **Apply + journal + undo.** After `run` (confirmed) and then `undo` on a copy of `~/Music`, the file list is identical to the original.
 
 To do:
 
 - [x] **1. MusicBrainz client + identify + scoring (rebuild).** `seeksorter scan ~/Music` prints a match and score for every album. Recorded API responses make the tests run offline.
-- [x] **2. Tag writing.** `run --apply` on a copy of `~/Music` writes tags that re-read correctly, then moves the albums. `undo` puts the files back.
+- [x] **2. Tag writing.** `run` (confirmed) on a copy of `~/Music` writes tags that re-read correctly, then moves the albums. `undo` puts the files back.
 - [x] **3. Plan from new tags.** The dry-run tree for `~/Music` looks right. `needs_lookup` is gone.
-- [ ] **4. Cover art (CAA → Deezer → iTunes).** Tracks with no art get one. Existing art is untouched.
+- [x] **4. Cover art (CAA → Deezer → iTunes).** Tracks with no art get one. Existing art is untouched.
 - [ ] **5. Webhook + settle check + sweep.** A replayed `DownloadDirectoryComplete` POST is processed. A partial album waits, then goes to review.
 - [ ] **6. Docker + server deploy.** A real slskd download is sorted automatically.
 - [ ] **7. Migrate `main/` on the server.** `main/` is sorted into `library/`, the review folder is worked through, and the slskd share is switched to `library/`.

@@ -128,7 +128,7 @@ def test_apply_rewrites_tags_then_moves_and_undo_keeps_them(tmp_path, make_track
     root = _album(tmp_path, make_track)
     use_fake(monkeypatch, FakeMB([DISCOVERY]))
 
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
 
     lib = tmp_path / "library" / "Daft Punk" / "Albums" / "(2001) Discovery"
     moved = lib / "01 One More Time.flac"
@@ -165,7 +165,7 @@ def test_dry_run_does_not_write_or_move(tmp_path, make_track, monkeypatch):
 def test_no_match_goes_to_review_without_new_tags(tmp_path, make_track, monkeypatch):
     root = _album(tmp_path, make_track)
     use_fake(monkeypatch, FakeMB([DISCOVERY], search=[]))
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
     assert (tmp_path / "_review" / "messy" / "01.flac").is_file()
     assert read_track(tmp_path / "_review" / "messy" / "01.flac").album == "discovery (320kbps)"
 
@@ -176,7 +176,7 @@ def test_ambiguous_goes_to_review(tmp_path, make_track, monkeypatch):
     other["id"] = "other-release"
     other["release-group"]["id"] = "other-group"
     use_fake(monkeypatch, FakeMB([DISCOVERY, other]))
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
     assert (tmp_path / "_review" / "messy" / "01.flac").is_file()
     assert not (tmp_path / "library").exists()
 
@@ -186,7 +186,7 @@ def test_api_error_leaves_the_album_in_place(tmp_path, make_track, monkeypatch):
     root = _album(tmp_path, make_track, releasetype="album")
     use_fake(monkeypatch, FakeMB([DISCOVERY], fail=True))
     before = sorted(p.relative_to(tmp_path) for p in root.rglob("*.flac"))
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
     assert sorted(p.relative_to(tmp_path) for p in (tmp_path / "main").rglob("*.flac")) == before
 
 
@@ -198,7 +198,7 @@ def test_tag_write_failure_sends_the_album_to_review(tmp_path, make_track, monke
         raise OSError("disk full")
 
     monkeypatch.setattr("seeksorter.tag.write_track", boom)
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
     assert (tmp_path / "_review" / "messy" / "01.flac").is_file()
 
 
@@ -207,7 +207,7 @@ def test_missing_track_numbers_are_filled_before_the_move(tmp_path, make_track, 
     for i, title in enumerate(TITLES, 1):
         make_track(root / f"{i:02d}.flac", title=title, album="Discovery", albumartist="Daft Punk", artist="Daft Punk")
     use_fake(monkeypatch, FakeMB([DISCOVERY]))
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
     lib = tmp_path / "library" / "Daft Punk" / "Albums" / "(2001) Discovery"
     assert (lib / "04 Harder, Better, Faster, Stronger.flac").is_file()
     assert read_track(lib / "04 Harder, Better, Faster, Stronger.flac").tracknumber == 4
@@ -297,5 +297,5 @@ def test_dry_run_plans_from_the_match_and_apply_agrees(tmp_path, make_track, mon
     planned = "library/Daft Punk/Albums/(2001) Discovery"
     assert planned in capsys.readouterr().out
 
-    assert _run(tmp_path, "--apply") == 0
+    assert _run(tmp_path, "--yes") == 0
     assert (tmp_path / planned).is_dir()
