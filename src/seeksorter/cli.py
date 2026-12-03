@@ -18,7 +18,7 @@ from .providers.coverart import CoverArt
 from .providers.musicbrainz import MusicBrainz
 from .report import print_summary, write_csv, write_json
 from .scan import scan
-from .tag import write_album
+from .tag import _fill_art, write_album
 
 DEFAULT_DB = Path("data/seeksorter.db")
 DEFAULT_MB_CACHE = Path("data/musicbrainz.db")
@@ -79,13 +79,25 @@ def _write_matched(
         chosen = matches[id(album)].chosen
         if chosen is None:
             continue
-        result = write_album(album, chosen.release, covers)
+        result = write_album(album, chosen.release, covers, embed=False)
         if result.ok:
             tagged += 1
         else:
             failed[id(album)] = result.failed[0][1]
     if sys.stderr.isatty():
         print("\r" + " " * 40 + "\r", end="", file=sys.stderr)
+    pending = [
+        album for album in targets
+        if id(album) not in failed and any(not track.has_art for track in album.tracks)
+    ]
+    if pending and sys.stderr.isatty():
+        print("\rfetching cover art…", end="", file=sys.stderr, flush=True)
+    for album in pending:
+        chosen = matches[id(album)].chosen
+        if chosen is not None:
+            _fill_art(album, chosen.release, covers)
+    if pending and sys.stderr.isatty():
+        print("\r" + " " * 40 + "\r", end="", file=sys.stderr, flush=True)
     return tagged, failed
 
 
