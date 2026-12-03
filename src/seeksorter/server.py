@@ -10,6 +10,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import signal
 import sys
 import threading
 import time
@@ -172,6 +173,7 @@ class Service:
         self.settings = settings
         self.jobs = jobs or Jobs()
         self._last_sweep: datetime | None = None
+        self.stopping = threading.Event()  # set on SIGTERM/SIGINT: finish the current job, then stop
 
     def handle(self, body: bytes, headers, now: datetime | None = None) -> tuple[int, dict]:
         # Parse the incoming webhook request
@@ -223,6 +225,8 @@ class Service:
         if self._last_sweep is None or now - self._last_sweep >= self.settings.sweep_every:
             self.sweep(now)
         for job in self.jobs.due(now):
+            if self.stopping.is_set():
+                return
             self._process(job, now)
 
     def _process(self, job, now: datetime) -> None:
@@ -299,11 +303,13 @@ class Service:
         httpd = self.server()
         thread = threading.Thread(target=httpd.serve_forever, daemon=True)
         thread.start()
+        for sig in (signal.SIGTERM, signal.SIGINT):  # `docker stop` sends SIGTERM
+            signal.signal(sig, lambda *_: self.stopping.set())
         try:
-            while True:
+            while not self.stopping.is_set():
                 self.tick()
-                time.sleep(min(15.0, self.settings.settle.total_seconds() or 15.0))
-        except KeyboardInterrupt:
+                self.stopping.wait(min(15.0, self.settings.settle.total_seconds() or 15.0))
+        finally:
             httpd.shutdown()
 
 

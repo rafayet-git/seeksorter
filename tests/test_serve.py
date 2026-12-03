@@ -263,3 +263,20 @@ def test_a_busy_journal_makes_the_job_wait_instead_of_stopping_the_service(tmp_p
     assert (folder / "1.flac").is_file()
     svc.tick(clock() + timedelta(minutes=31))
     assert svc.jobs.rows[0]["status"] == "done"
+
+
+def test_stop_request_finishes_the_current_job_and_skips_the_rest(tmp_path, make_track, monkeypatch):
+    svc = service(tmp_path, monkeypatch, release([["One"]]))
+    for name in ("A", "B"):
+        folder = svc.settings.downloads / name
+        make_track(folder / "1.flac", tracknumber="1", title="One", musicbrainz_albumid="rel", **TAGS)
+        age(folder, 3600)
+    real = svc._sort
+
+    def stop_after_first(folder, created, now):
+        svc.stopping.set()  # SIGTERM arrives during the first job
+        return real(folder, created, now)
+
+    monkeypatch.setattr(svc, "_sort", stop_after_first)
+    svc.tick(clock())
+    assert sorted(r["status"] for r in svc.jobs.rows) == ["done", "queued"]
