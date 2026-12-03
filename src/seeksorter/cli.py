@@ -182,6 +182,7 @@ def _commit(
     *,
     no_match: bool = False,
     skip: set[int] | None = None,
+    cover_cache: Path | None = None,
 ):
     # Write tags and move. Skipped albums are sent to review.
     roots = Roots(source=source, library=library, review=review)
@@ -193,7 +194,7 @@ def _commit(
         failed: dict[int, str] = {}
         tagged = 0
         if matches:
-            covers = CoverArt(mb_cache.with_name("coverart.db"), user_agent)
+            covers = CoverArt(cover_cache or mb_cache.with_name("coverart.db"), user_agent)
             try:
                 tagged, failed = _write_matched(grouping, matches, covers, skip=skip)
             finally:
@@ -251,7 +252,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     applied, plan, tagged, failed, roots = _commit(
         source, library, roots.review, args.db, args.mb_cache, _user_agent(args),
-        grouping, matches, no_match=args.no_match,
+        grouping, matches, no_match=args.no_match, cover_cache=args.cover_cache,
     )
     if matches:
         print(f"Tags: wrote {tagged} album(s)" + (f", {len(failed)} failed" if failed else ""))
@@ -294,6 +295,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         review=review,
         db=args.db,
         mb_cache=args.mb_cache,
+        cover_cache=args.cover_cache,
         user_agent=_user_agent(args),
         token=token,
         settle_minutes=args.settle_minutes,
@@ -359,8 +361,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser(
         "run",
         help="sort SOURCE into the library (shows the plan, then asks before changing anything)",
-        description="Look each album up on MusicBrainz, show the plan, and after confirmation write tags and move the files."
-        "Untaggable albums go to _review/. A dry run only prints the plan.",
+        description="Look each album up on MusicBrainz, show the plan, write tags, and move the files."
+        "Albums that need a human go to _review/.",
     )
     p.add_argument("source", type=Path, help="folder to sort, e.g. ~/Music/downloads")
     p.add_argument("--library", type=Path, required=True, help="library folder, e.g. ~/Music/library")
@@ -370,14 +372,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-match", action="store_true", help="skip the MusicBrainz lookups and tag writing")
     p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT as an environment variable)")
     p.add_argument("--mb-cache", type=Path, default=DEFAULT_MB_CACHE, help=f"lookup cache (default: {DEFAULT_MB_CACHE})")
+    p.add_argument("--cover-cache", type=Path, help="cover-art lookup cache (default: coverart.db next to --mb-cache)")
     _add_report_options(p)
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser(
         "serve",
         help="watch an slskd downloads folder and sort it",
-        description="Listen for slskd's DownloadDirectoryComplete webhook and sort the album from the folder."
-        "The downloads folder is also scanned every 30 minutes if a webhook is missed."
+        description="Listen for slskd's DownloadDirectoryComplete webhook and sort the album from the folder. "
+        "The downloads folder is also scanned every 30 minutes if a webhook is missed. "
         "An album that is missing tracks inside a disc that is present waits up to 24 hours, then goes to review.",
     )
     p.add_argument("--downloads", type=Path, required=True, help="the folder that albums are downloaded into")
@@ -394,11 +397,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--sweep-minutes", type=float, default=30, help="how often folders with no webhook are picked up")
     p.add_argument("--contact", help="contact (email or URL) for the MusicBrainz User-Agent (or set SEEKSORTER_CONTACT as an environment variable)")
     p.add_argument("--mb-cache", type=Path, default=DEFAULT_MB_CACHE, help=f"lookup cache (default: {DEFAULT_MB_CACHE})")
+    p.add_argument("--cover-cache", type=Path, help="cover-art lookup cache (default: coverart.db next to --mb-cache)")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("undo", help="move the files of a run back where they came from")
     p.add_argument("run_id", type=int, nargs="?", help="ID of the run to undo (default: last run)")
-    p.add_argument("--list", action="store_true", help="print alist of past runs")
+    p.add_argument("--list", action="store_true", help="print a list of past runs")
     p.add_argument("--db", type=Path, default=DEFAULT_DB, help=f"journal (default: {DEFAULT_DB})")
     p.set_defaults(func=cmd_undo)
     return parser

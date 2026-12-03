@@ -331,7 +331,8 @@ def test_ogg_cover_is_embedded(tmp_path):
     assert track.title == "One More Time"
 
 
-def test_apply_embeds_caa_art(tmp_path, make_track, monkeypatch):
+@pytest.mark.parametrize("custom", [False, True])
+def test_apply_embeds_caa_art(tmp_path, make_track, monkeypatch, custom):
     root = tmp_path / "main" / "d"
     make_track(root / "01.flac", tracknumber="1", title="One More Time", album="Discovery",
                albumartist="Daft Punk", artist="Daft Punk")
@@ -354,8 +355,12 @@ def test_apply_embeds_caa_art(tmp_path, make_track, monkeypatch):
     code = main([
         "run", str(tmp_path / "main"), "--library", str(tmp_path / "library"),
         "--db", str(tmp_path / "db"), "--mb-cache", str(tmp_path / "mb.db"), "--yes",
+        *(["--cover-cache", str(tmp_path / "elsewhere" / "covers.db")] if custom else []),
     ])
     assert code == 0
+    # the cover cache is next to the MusicBrainz one unless --cover-cache says otherwise
+    assert (tmp_path / "elsewhere" / "covers.db").is_file() == custom
+    assert (tmp_path / "coverart.db").is_file() == (not custom)
     moved = tmp_path / "library" / "Daft Punk" / "Albums" / "(2001) Discovery" / "01 One More Time.flac"
     assert moved.is_file()
     assert FLAC(moved).pictures[0].data == JPEG

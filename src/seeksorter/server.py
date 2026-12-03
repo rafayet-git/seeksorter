@@ -44,6 +44,7 @@ class Settings:
     retry_minutes: float = 30
     give_up_hours: float = 24
     sweep_minutes: float = 30
+    cover_cache: Path | None = None
     host: str = "0.0.0.0"
     port: int = 8123
 
@@ -261,6 +262,7 @@ class Service:
         applied, plan, _tagged, _failed, _roots = _commit(
             folder, self.settings.library, self.settings.review, self.settings.db,
             self.settings.mb_cache, self.settings.user_agent, grouping, matches, skip=short,
+            cover_cache=self.settings.cover_cache,
         )
         _remove_if_empty(folder, self.settings.downloads)
         if short:

@@ -93,11 +93,11 @@ The `seeksorter serve` command runs the webhook server, job worker and sweep in 
 
 ## Deployment
 
-This is kept as designed in old plan §9. seeksorter runs as its own container in slskd's `compose.yml`:
+The step-by-step guide is [deployment-plan.md](deployment-plan.md). This is kept as designed in old plan §9. seeksorter runs as its own container in slskd's `compose.yml`:
 
 - it runs as user `1000:1000`;
 - it uses the same `/home/tera/Music:/music` mount as slskd;
-- `data/` holds `config.yml`, the journal database, and the MusicBrainz cache.
+- `data/` holds the journal database and the MusicBrainz and cover-art caches. There is no config file: settings are command options and environment variables.
 
 slskd's `integrations.webhooks` points at `http://seeksorter:8123/hook`.
 
