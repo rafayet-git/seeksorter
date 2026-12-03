@@ -1,5 +1,7 @@
 # seeksorter — Technical Implementation Plan
 
+This plan has been deprecated in favor of [simplified-plan.md](simplified-plan.md).
+
 Companion to [rafayet-hossain-practicum-proposal.md](rafayet-hossain-practicum-proposal.md).This document turns the proposal into a concrete design.
 
 **Scope.** seeksorter reads from only two places, `~/Music/download/` (new slskd downloads) and `~/Music/main/` (the existing unsorted library). It writes to only two places: `~/Music/library/` (the new organized library) and `~/Music/_review/`.
