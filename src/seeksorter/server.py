@@ -30,6 +30,10 @@ TOKEN_HEADER = "X-Seeksorter-Token"
 EVENT = "DownloadDirectoryComplete"
 
 
+def _log(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
 @dataclass
 class Settings:
     downloads: Path
@@ -181,23 +185,31 @@ class Service:
         now = now or datetime.now(timezone.utc).astimezone()
         token = headers.get(TOKEN_HEADER) if headers else None
         if not token or not hmac.compare_digest(token, self.settings.token):
+            _log("webhook rejected: bad token")
             return 401, {"error": "bad token"}
         try:
             payload = json.loads(body)
         except (json.JSONDecodeError, UnicodeError):
+            _log("webhook rejected: body is not JSON")
             return 400, {"error": "body is not JSON"}
         if not isinstance(payload, dict):
+            _log("webhook rejected: body is not JSON")
             return 400, {"error": "body is not JSON"}
         if payload.get("type") != EVENT:
+            _log(f"webhook ignored: {payload.get('type')}")
             return 204, {}
         local = payload.get("localDirectoryName") or payload.get("LocalDirectoryName")
         if not isinstance(local, str) or not local:
+            _log("webhook rejected: missing localDirectoryName")
             return 400, {"error": "missing localDirectoryName"}
         folder = map_download(local, self.settings.downloads_prefix, self.settings.downloads)
         if folder is None:
+            _log(f"webhook rejected: {local} is outside the downloads folder")
             return 400, {"error": "path is outside the downloads folder"}
         event_id = payload.get("id") or payload.get("Id")
         row, created = self.jobs.enqueue(folder, str(event_id) if event_id else None, now)
+        state = "" if created else " (already queued)"
+        _log(f"received job {row['id']}: {row['path']}{state}")
         return 202, {"id": row["id"], "path": row["path"], "created": created}
 
     def settled(self, folder: Path, now: datetime) -> tuple[bool, datetime]:
@@ -212,12 +224,19 @@ class Service:
 
     def sweep(self, now: datetime) -> int:
         # Queues download folders that never get a webhook.
-        added = 0
-        if not self.settings.downloads.is_dir():
+        root = self.settings.downloads
+        if not root.is_dir():
+            _log(f"sweep: {root} is not a directory")
             return 0
-        for folder in album_folders(self.settings.downloads):
+        added = 0
+        folders = album_folders(root)
+        for folder in folders:
             _, created = self.jobs.enqueue(folder, None, now)
             added += created
+            state = "" if created else " (already queued)"
+            _log(f"sweep: {folder}{state}")
+        if not folders:
+            _log(f"sweep: no album folders in {root}")
         self._last_sweep = now
         return added
 
@@ -236,11 +255,16 @@ class Service:
         if not ready:
             self.jobs.update(job["id"], status="waiting", reason="settling", now=now, next_attempt=again,
                              attempts=job["attempts"])
+            if not folder.is_dir():
+                _log(f"job {job['id']}: {folder} is missing, retrying at {_when(again)}")
+            else:
+                _log(f"job {job['id']}: {folder} settling until {_when(again)}")
             return
+        _log(f"job {job['id']}: sorting {folder}")
         try:
             outcome, reason = self._sort(folder, job["created_at"], now)
         except Exception as exc:  # one bad folder must not stop the service
-            print(f"error: {folder}: {exc!r}", file=sys.stderr)
+            _log(f"error: {folder}: {exc!r}")
             self.jobs.update(job["id"], status="waiting", reason=str(exc), now=now,
                              next_attempt=now + self.settings.retry, attempts=job["attempts"] + 1)
             return
@@ -248,6 +272,8 @@ class Service:
         nxt = now + self.settings.retry if status == "waiting" else None
         self.jobs.update(job["id"], status=status, reason=reason, now=now, next_attempt=nxt,
                          attempts=job["attempts"] + 1)
+        detail = f" ({reason})" if reason else ""
+        _log(f"job {job['id']}: {status}{detail}")
 
     def _sort(self, folder: Path, created: datetime, now: datetime) -> tuple[str, str]:
         # done, review, waiting, or held.
@@ -313,6 +339,10 @@ class Service:
                 self.stopping.wait(min(15.0, self.settings.settle.total_seconds() or 15.0))
         finally:
             httpd.shutdown()
+
+
+def _when(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%d %H:%M")
 
 
 def _match_albums(albums, settings: Settings) -> dict:
