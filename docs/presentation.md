@@ -72,9 +72,9 @@ ls ~/Music/_review
 ### Slide 4 — Future improvements
 
 - Improve the pass rate for uncertain albums (less albums on _review)
-- Test more albums, downloads, edge cases
-- Undo should undo tags.
-- Add functionality for it to work on partial album downloads (Currently if we download a track later, it will fail because the album is already on our library.)
+- Test more albums, downloads, edge cases (I didn't test much with more album types.)
+- A way to see and undo applied tags, since they aren't undone currently
+- Add support for it to work on partial album downloads (Currently if we download a track later, it will fail because the album is already on our library.)
 
 ### Slide 5 — Close
 
