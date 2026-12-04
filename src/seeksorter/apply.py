@@ -91,7 +91,14 @@ def build_batches(plan: LibraryPlan, roots: Roots) -> tuple[list[Batch], list[st
         elif a.status == REVIEW:
             files = [t.path for t in a.album.tracks] + a.album.lyrics + a.album.others
             note = "; ".join(a.issues)
-            moves = [PlannedMove(f, _target(roots.review, f.relative_to(scan_root)), roots.review, "review", note) for f in files]
+            # A download is scanned as the album folder, so the relative path is just the file name.
+            keep_folder = a.source.resolve() == scan_root.resolve()
+            moves = []
+            for f in files:
+                rel = f.relative_to(scan_root)
+                if keep_folder:
+                    rel = Path(a.source.name) / rel
+                moves.append(PlannedMove(f, _target(roots.review, rel), roots.review, "review", note))
         else:  # HELD
             waiting.append(label)
             continue
