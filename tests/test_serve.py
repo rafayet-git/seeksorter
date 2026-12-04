@@ -182,7 +182,7 @@ def test_partial_album_waits_then_goes_to_review(tmp_path, make_track, monkeypat
     row = svc.jobs.rows[0]
     assert (row["status"], row["reason"]) == ("waiting", "incomplete")
     svc.tick(now + timedelta(hours=24))
-    assert (svc.settings.review / "01.flac").is_file()
+    assert (svc.settings.review / "Album" / "01.flac").is_file()
     assert not folder.exists()
     note = sqlite3.connect(svc.settings.db).execute("SELECT note FROM moves").fetchone()[0]
     assert note == "incomplete"
