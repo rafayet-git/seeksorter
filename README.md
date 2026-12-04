@@ -4,7 +4,10 @@ seeksorter sorts albums downloaded with [slskd](https://github.com/slskd/slskd) 
 
 ## Features
 
-
+- Matches each album on MusicBrainz and sorts it as `Album Artist/Release Type/(Year) Album` on a dedicated music library folder. Albums that can't be sorted automatically get sent to a review folder.
+- Writes missing tags/metadata and cover art for each song.
+- Cached API retrievals from MusicBrainz/Cover Art providers for fast re-runs
+- Automatically sort album folders from slskd once downloading finishes
 
 ## Usage
 
@@ -84,7 +87,62 @@ Run `seeksorter --help` or `seeksorter <command> --help` to get a full list of a
 With serve running, add this to slskd's config:
 
 ```yaml
-
+integrations:
+  webhooks:
+    seeksorter:
+      on:
+        - DownloadDirectoryComplete
+      call:
+        url: http://seeksorter:8123/hook
+        headers:
+          - name: X-Seeksorter-Token
+            value: <token>
+      timeout: 5000
+      retry:
+        attempts: 3
 ```
 
-If you are using docker,
+If you are using docker, add this to slskd's compose file:
+
+```yaml
+  seeksorter:
+    image: seeksorter
+    build:
+      context: ~/seeksorter
+    container_name: seeksorter
+    user: "1000:1000"
+    environment:
+      - SEEKSORTER_TOKEN=${SEEKSORTER_TOKEN}
+      - SEEKSORTER_CONTACT=${SEEKSORTER_CONTACT:-}
+    volumes:
+      - ~/Music:/music
+      - ~/slskd:/app
+    command:
+      - serve
+      - --downloads
+      - /music/download
+      - --downloads-prefix
+      - /downloads
+      - --library
+      - /music/library
+      - --db
+      - /app/seeksorter/seeksorter.db
+      - --mb-cache
+      - /app/seeksorter/musicbrainz.db
+    stop_grace_period: 2m
+    restart: always
+    depends_on:
+      - slskd
+```
+
+You will need to make an `.env` file that contains the values for `SEEKSORTER_TOKEN` and `SEEKSORTER_CONTACT`. Make sure the token matches what is in your slskd config.
+
+Run this on the slskd directory:
+
+```bash
+cd ~/slskd
+docker compose build seeksorter
+docker compose up -d seeksorter
+docker compose restart slskd          # picks up the webhook config
+docker compose logs -f seeksorter     # expect: Listening on http://0.0.0.0:8123/hook
+```

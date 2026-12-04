@@ -111,7 +111,7 @@ Next to `compose.yml`, create `/home/tera/slskd/.env`:
 
 ```sh
 cd /home/tera/slskd
-printf 'SEEKSORTER_TOKEN=%s\nSEEKSORTER_CONTACT=%s\n' "$(openssl rand -hex 32)" "you@example.com" > .env
+printf 'SEEKSORTER_TOKEN=%s\nSEEKSORTER_CONTACT=%s\n' "$(openssl rand -hex 32)" "hello@example.com" > .env
 chmod 600 .env
 cat .env     # copy the token for step 5
 ```
@@ -157,10 +157,11 @@ docker compose logs -f seeksorter     # expect: Listening on http://0.0.0.0:8123
 
 1. **Webhook reachable, token enforced.** From the slskd container:
    ```sh
-   docker compose exec slskd sh -c 'wget -qO- --header="X-Seeksorter-Token: wrong" --post-data="{}" http://seeksorter:8123/hook' ; echo
+   docker compose exec slskd wget -S -O- --content-on-error --header="X-Seeksorter-Token: wrong" --post-data="{}" http://seeksorter:8123/hook
    ```
-   A `401` / `Unauthorized` error means seeksorter is reachable and refuses a bad token. (If slskd's image has
-   no `wget`, test from the host with `docker compose exec seeksorter python -c ...`, or skip to point 2.)
+   Expect `HTTP/1.0 401 Unauthorized` and `{"error": "bad token"}`. `wget` exits non-zero on that reply, which
+   is the result you want. A quiet `wget -q` prints nothing for a 401, so it cannot tell a refusal from a
+   failed connection. (If slskd's image has no `wget`, skip to point 2.)
 2. **One real album.** Download a small album you don't already have through slskd. Within a few minutes
    (2 minutes quiet time, plus the lookup) it should appear under `/home/tera/Music/library/<Artist>/<Type>/`
    with tags and a cover. `docker compose logs seeksorter` shows what happened.
@@ -228,7 +229,7 @@ Things to know:
 Not part of this deployment. Outline, once the above has run well for a while:
 
 1. Stop the service (`docker compose stop seeksorter`).
-2. Dry-run first: `docker compose run --rm seeksorter run /music/main --library /music/library --db /app/seeksorter/seeksorter.db`. It prints the plan and asks before changing anything. Read the review list.
+2. Dry-run first: `docker compose run --rm seeksorter run /music/main --library /music/library --db /app/seeksorter/seeksorter.db --mb-cache /app/seeksorter/musicbrainz.db`. It prints the plan and asks before changing anything. Read the review list. Without `--mb-cache` it tries to create `data/` inside the image and fails with `Permission denied: 'data'`. Add `-it` when you want to answer the prompt.
 3. Answer `y` to apply (or run it in a terminal you can answer in). Tagging and moving ~3000 files takes a while the first time because of the one-per-second MusicBrainz limit.
 4. Work through `/music/_review`.
 5. Point slskd's share at `/music/library` and remove `/music/main`, then start the service again.

@@ -1,4 +1,4 @@
-"""Settings. Hard-coded defaults for now; config.yml support comes later."""
+"""Settings"""
 
 from __future__ import annotations
 

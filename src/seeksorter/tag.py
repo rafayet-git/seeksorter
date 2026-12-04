@@ -1,4 +1,4 @@
-"""Write MusicBrainz tags onto an album and check that they read back. Includes cover art embedding."""
+"""Write MusicBrainz tags and cover art onto an album and check that they read back."""
 
 from __future__ import annotations
 
@@ -372,7 +372,7 @@ def _fill_art(album: Album, release: Release, covers: CoverArt | None) -> None:
         track.has_art = read_track(track.path).has_art
 
 
-def write_album(album: Album, release: Release, covers: CoverArt | None = None) -> TagResult:
+def write_album(album: Album, release: Release, covers: CoverArt | None = None, *, embed: bool = True) -> TagResult:
     """Write the release onto the album. A failure leaves earlier files as they were written."""
     if any(t.ext in UNTAGGABLE_EXTS for t in album.tracks):
         bad = [t.path for t in album.tracks if t.ext in UNTAGGABLE_EXTS]
@@ -404,6 +404,6 @@ def write_album(album: Album, release: Release, covers: CoverArt | None = None) 
             result.written += 1
         except Exception as exc:
             result.failed.append((track.path, str(exc)))
-    if result.ok:
+    if result.ok and embed:
         _fill_art(album, release, covers)
     return result
