@@ -24,7 +24,7 @@ from .cli import _commit, _match_list, _scan_group
 from .config import AUDIO_EXTS
 from .group import disc_folder_number
 from .identify import API_ERROR, missing_within_disc
-from .plan import HELD
+from .plan import HELD, REVIEW
 
 TOKEN_HEADER = "X-Seeksorter-Token"
 EVENT = "DownloadDirectoryComplete"
@@ -291,8 +291,10 @@ class Service:
             cover_cache=self.settings.cover_cache,
         )
         _remove_if_empty(folder, self.settings.downloads)
-        if short:
-            return "review", "incomplete"
+        # Same text stored on the journal note, so the log says why it went to review.
+        reason = _review_reason(plan)
+        if reason or applied.moved["review"]:
+            return "review", reason
         if _held(plan) and not _moved(applied):
             return "held", "api_error" if any(
                 a.match and a.match.status == API_ERROR for a in plan.albums
@@ -356,6 +358,20 @@ def _remove_if_empty(folder: Path, stop: Path) -> None:
         except OSError:
             break
         folder = folder.parent
+
+
+def _review_reason(plan) -> str:
+    notes: list[str] = []
+    for album in plan.albums:
+        if album.status != REVIEW:
+            continue
+        note = "; ".join(album.issues)
+        if note and note not in notes:
+            notes.append(note)
+    for move in plan.unassigned:
+        if move.note and move.note not in notes:
+            notes.append(move.note)
+    return "; ".join(notes)
 
 
 def _held(plan) -> bool:

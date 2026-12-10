@@ -225,6 +225,8 @@ A folder is sorted only after it has been quiet for `--settle-minutes` (default 
 
 `serve` then runs the same pipeline as `run` on that one folder, with no confirmation prompt. One extra rule: if a disc that is present is missing tracks, the match is `matched` or `ambiguous`, and the score is at least 0.75, the album is incomplete. It is left in place and retried every `--retry-minutes` (default 30) until `--give-up-hours` (default 24) after the job was created, then moved to review as `incomplete`. A missing whole disc is not incomplete. Those tracks are not part of the local album, so the discs that are present can still match and be sorted.
 
+When the folder is sent to review, the log line is `job N: review` plus the same note stored in the journal, for example `job 4: review (no_match: MusicBrainz has no release matching this album)` or `job 4: review (incomplete)`.
+
 `api_error`, and any other hold where nothing was moved, is retried on the same interval. An exception in one folder is logged and retried. It does not stop the process.
 
 Every `--sweep-minutes` (default 30) the downloads tree is walked. A folder that contains audio is queued, and a disc-only subfolder is queued as its parent. That is how an album arrives when the webhook was missed.
@@ -387,7 +389,7 @@ To stop sorting, `docker compose stop seeksorter`. Downloads then sit in `downlo
 | `path is outside the downloads folder` (400) | `--downloads-prefix` does not match slskd's downloads directory. It should be `/downloads`. |
 | `Invalid cross-device link` in the logs | A folder is on a different mount. Library, review, and downloads must all be under the one `/music` mount. |
 | Album stays in `download/`, job says `waiting` | It is settling, incomplete, MusicBrainz is unreachable (`api_error`), or another run holds the journal. The reason is in the logs. |
-| Album went to `_review/` | `ambiguous`, `no_match`, `incomplete`, a WAV file, a tag that did not read back, or a destination that already exists. The reason is in the journal note (`undo --list` and the run output). |
+| Album went to `_review/` | `ambiguous`, `no_match`, `incomplete`, a WAV file, a tag that did not read back, or a destination that already exists. `serve` prints it on the job line (`job N: review (…)`). The same text is the journal note. |
 | `Permission denied` | A folder above is not owned by `1000:1000`. |
 | Container restarts in a loop | `docker compose logs seeksorter`. Usually `SEEKSORTER_TOKEN` is missing (the service refuses to start without it) or the folders overlap. |
 | MusicBrainz lookups are slow | Normal on a cold cache. Requests are limited to one per second and then cached. `SEEKSORTER_CONTACT` should be set. |

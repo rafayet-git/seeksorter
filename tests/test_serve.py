@@ -186,6 +186,26 @@ def test_partial_album_waits_then_goes_to_review(tmp_path, make_track, monkeypat
     assert not folder.exists()
     note = sqlite3.connect(svc.settings.db).execute("SELECT note FROM moves").fetchone()[0]
     assert note == "incomplete"
+    assert (svc.jobs.rows[0]["status"], svc.jobs.rows[0]["reason"]) == ("review", "incomplete")
+
+
+def test_review_reason_is_logged(tmp_path, make_track, monkeypatch, capsys):
+    def no_hits(url, agent):
+        return 200, json.dumps({"releases": []})
+
+    svc = service(tmp_path, monkeypatch, release([["One"]]))
+    monkeypatch.setattr(
+        "seeksorter.cli.MusicBrainz",
+        lambda cache, agent: MusicBrainz(cache, agent, fetch=no_hits, min_interval=0, sleep=lambda s: None),
+    )
+    folder = svc.settings.downloads / "Album"
+    make_track(folder / "01.flac", tracknumber="1", title="One", **TAGS)
+    age(folder, 3600)
+    svc.tick(clock())
+    reason = "no_match: MusicBrainz has no release matching this album"
+    assert (svc.jobs.rows[0]["status"], svc.jobs.rows[0]["reason"]) == ("review", reason)
+    assert f"review ({reason})" in capsys.readouterr().err
+    assert (svc.settings.review / "Album" / "01.flac").is_file()
 
 
 def test_missing_whole_disc_is_sorted(tmp_path, make_track, monkeypatch):
